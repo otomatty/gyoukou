@@ -9,7 +9,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     <div className="shell">
       <header className="topbar">
         <div className="brand">
-          us-daytrade<small>米国株の日中モメンタム</small>
+          暁光<small>米国株の日中モメンタム</small>
         </div>
         {user && (
           <nav className="nav" aria-label="画面の切り替え">

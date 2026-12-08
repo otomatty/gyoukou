@@ -1,9 +1,11 @@
-# us-daytrade
+# 暁光(gyoukou)
 
 米国株(最初は SPY の1銘柄)のデイトレードを、**検証 → 仮想売買 → 少額の実弾**の順に進めるための自動売買システムです。
 検証の厳しさは [daytrade-bot](https://github.com/otomatty/daytrade-bot) から、発注まわりの安全装置と運用の画面は
 [kabu-daytrade-bot](https://github.com/otomatty/kabu-daytrade-bot) から引き継ぎ、TypeScript の1つのコードにまとめました。
 [Void](https://void.cloud) のアプリとして Cloudflare Workers で動きます。
+
+名前の由来: 米国市場は日本時間の夜から明け方(暁)に開きます。その時間に動き続けるシステムなので「暁光」としました。
 
 > **ご注意**
 > このソフトウェアは利益を保証しません。検証に合格した戦略でも、実際の売買では損失が出ることがあります。

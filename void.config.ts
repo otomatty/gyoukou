@@ -8,7 +8,7 @@ export default defineConfig({
     compatibility_date: "2026-03-24",
   },
   head: {
-    title: "us-daytrade",
+    title: "暁光",
     htmlAttrs: { lang: "ja" },
     meta: [
       { charset: "utf8" },

@@ -1,6 +1,7 @@
 {
-  "name": "us-daytrade",
+  "name": "gyoukou",
   "private": true,
+  "description": "米国株の日中モメンタムを、検証・仮想売買・実弾の順に進める自動売買システム(Void / Cloudflare Workers)",
   "type": "module",
   "scripts": {
     "dev": "vp dev",
@@ -40,6 +41,5 @@
   },
   "engines": {
     "node": ">=24.22"
-  },
-  "description": "米国株の日中モメンタムを、検証・仮想売買・実弾の順に進める自動売買システム(Void / Cloudflare Workers)"
+  }
 }
