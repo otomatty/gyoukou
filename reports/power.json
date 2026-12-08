@@ -1,0 +1,108 @@
+{
+  "generatedAt": "2026-12-08T06:14:22.777Z",
+  "seeds": 30,
+  "days": 750,
+  "oosDays": 500,
+  "rows": [
+    {
+      "label": "優位性なし(ランダムウォーク)",
+      "seeds": 30,
+      "meanSharpe": -0.24728966056677273,
+      "naivePassRate": 0.06666666666666667,
+      "gatePassRate": 0.03333333333333333,
+      "robustPassRate": 0,
+      "checkPassRates": {
+        "gate": 0.03333333333333333,
+        "is_sharpe": 0.5333333333333333,
+        "dsr": 0,
+        "bootstrap_lo": 0.03333333333333333,
+        "shuffle_p": 0.03333333333333333,
+        "cscv_oos": 0.36666666666666664,
+        "walk_forward": 0.1,
+        "grid_positive": 0.23333333333333334,
+        "concentration": 0.03333333333333333,
+        "dd_risk": 0.8666666666666667
+      }
+    },
+    {
+      "label": "優位性なし(荒れた日が続く)",
+      "seeds": 30,
+      "meanSharpe": -0.19188730691427835,
+      "naivePassRate": 0.1,
+      "gatePassRate": 0.03333333333333333,
+      "robustPassRate": 0.03333333333333333,
+      "checkPassRates": {
+        "gate": 0.03333333333333333,
+        "is_sharpe": 0.7,
+        "dsr": 0.03333333333333333,
+        "bootstrap_lo": 0.06666666666666667,
+        "shuffle_p": 0.06666666666666667,
+        "cscv_oos": 0.5333333333333333,
+        "walk_forward": 0.13333333333333333,
+        "grid_positive": 0.26666666666666666,
+        "concentration": 0.03333333333333333,
+        "dd_risk": 0.06666666666666667
+      }
+    },
+    {
+      "label": "優位性なし(上昇の傾向だけ)",
+      "seeds": 30,
+      "meanSharpe": -0.16478869890619255,
+      "naivePassRate": 0.1,
+      "gatePassRate": 0.03333333333333333,
+      "robustPassRate": 0.03333333333333333,
+      "checkPassRates": {
+        "gate": 0.03333333333333333,
+        "is_sharpe": 0.7333333333333333,
+        "dsr": 0.03333333333333333,
+        "bootstrap_lo": 0.06666666666666667,
+        "shuffle_p": 0.06666666666666667,
+        "cscv_oos": 0.5333333333333333,
+        "walk_forward": 0.06666666666666667,
+        "grid_positive": 0.26666666666666666,
+        "concentration": 0.03333333333333333,
+        "dd_risk": 0.13333333333333333
+      }
+    },
+    {
+      "label": "弱い優位性を仕込む",
+      "seeds": 30,
+      "meanSharpe": 2.834554272423572,
+      "naivePassRate": 1,
+      "gatePassRate": 1,
+      "robustPassRate": 0.7666666666666667,
+      "checkPassRates": {
+        "gate": 1,
+        "is_sharpe": 1,
+        "dsr": 1,
+        "bootstrap_lo": 1,
+        "shuffle_p": 1,
+        "cscv_oos": 1,
+        "walk_forward": 1,
+        "grid_positive": 1,
+        "concentration": 1,
+        "dd_risk": 0.7666666666666667
+      }
+    },
+    {
+      "label": "中くらいの優位性を仕込む",
+      "seeds": 30,
+      "meanSharpe": 4.765984081682103,
+      "naivePassRate": 1,
+      "gatePassRate": 1,
+      "robustPassRate": 0.9,
+      "checkPassRates": {
+        "gate": 1,
+        "is_sharpe": 1,
+        "dsr": 1,
+        "bootstrap_lo": 1,
+        "shuffle_p": 1,
+        "cscv_oos": 1,
+        "walk_forward": 1,
+        "grid_positive": 1,
+        "concentration": 1,
+        "dd_risk": 0.9
+      }
+    }
+  ]
+}

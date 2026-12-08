@@ -1,0 +1,14 @@
+node_modules
+dist
+.void
+.wrangler
+.cloudflare
+.void-wrangler.jsonc
+.env
+.env.*
+*.tsbuildinfo
+.DS_Store
+# 取得した足と、再生の記録は大きいので入れない
+data/
+reports/*.jsonl
+reports/research*.json

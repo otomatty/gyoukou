@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "source": {},
+  "resolved": {
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "TRADER",
+          "class_name": "TraderDurableObject"
+        }
+      ]
+    },
+    "migrations": [
+      {
+        "tag": "void-durable-trader-v1",
+        "new_sqlite_classes": ["TraderDurableObject"]
+      }
+    ]
+  },
+  "text": "{\n  \"durable_objects\": {\n    \"bindings\": [\n      {\n        \"name\": \"TRADER\",\n        \"class_name\": \"TraderDurableObject\"\n      }\n    ]\n  },\n  \"migrations\": [\n    {\n      \"tag\": \"void-durable-trader-v1\",\n      \"new_sqlite_classes\": [\n        \"TraderDurableObject\"\n      ]\n    }\n  ]\n}\n"
+}

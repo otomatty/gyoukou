@@ -1,0 +1,29 @@
+{
+  "extends": "./.void/tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["void/env", "node"],
+    "jsx": "react-jsx",
+    "noUncheckedIndexedAccess": true
+  },
+  "include": [
+    "src",
+    "pages",
+    "routes",
+    "middleware",
+    "crons",
+    "queues",
+    "workflows",
+    "db",
+    "durable-objects",
+    "cli",
+    "tests",
+    "env.ts",
+    "auth.ts"
+  ]
+}
