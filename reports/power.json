@@ -1,5 +1,6 @@
 {
-  "generatedAt": "2026-12-08T06:14:22.777Z",
+  "generatedAt": "2026-12-08T06:50:13.125Z",
+  "scenario": "basic",
   "seeds": 30,
   "days": 750,
   "oosDays": 500,
@@ -65,12 +66,12 @@
       }
     },
     {
-      "label": "弱い優位性を仕込む",
+      "label": "強い優位性を仕込む(シャープ 約3)",
       "seeds": 30,
       "meanSharpe": 2.834554272423572,
       "naivePassRate": 1,
       "gatePassRate": 1,
-      "robustPassRate": 0.7666666666666667,
+      "robustPassRate": 1,
       "checkPassRates": {
         "gate": 1,
         "is_sharpe": 1,
@@ -85,12 +86,12 @@
       }
     },
     {
-      "label": "中くらいの優位性を仕込む",
+      "label": "とても強い優位性を仕込む(シャープ 約5)",
       "seeds": 30,
       "meanSharpe": 4.765984081682103,
       "naivePassRate": 1,
       "gatePassRate": 1,
-      "robustPassRate": 0.9,
+      "robustPassRate": 1,
       "checkPassRates": {
         "gate": 1,
         "is_sharpe": 1,

@@ -245,11 +245,11 @@ const POWER_SCENARIOS: Array<PowerScenario> = [
   { label: "優位性なし(荒れた日が続く)", synthetic: { volOfVol: 0.25 } },
   { label: "優位性なし(上昇の傾向だけ)", synthetic: { driftPerDay: 0.0004, volOfVol: 0.25 } },
   {
-    label: "弱い優位性を仕込む",
+    label: "強い優位性を仕込む(シャープ 約3)",
     synthetic: { trendDays: 0.12, trendStrength: 0.12, volOfVol: 0.25 },
   },
   {
-    label: "中くらいの優位性を仕込む",
+    label: "とても強い優位性を仕込む(シャープ 約5)",
     synthetic: { trendDays: 0.2, trendStrength: 0.15, volOfVol: 0.25 },
   },
 ];
