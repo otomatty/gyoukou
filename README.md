@@ -132,21 +132,27 @@ gate-v2 に合格した成績が、偶然や「結果を見てから選んだ設
 1. **Alpaca のペーパー口座の鍵を作る。** 実弾の口座の鍵は使いません。
 2. **Cloudflare に置く。**
    ```bash
-   npx void deploy --platform cloudflare
+   pnpm exec void connect --platform cloudflare
+   pnpm exec void deploy --platform cloudflare
    ```
+   `connect` で deploy 先を Cloudflare と保存します。保存しないと、`secret put` が Cloudflare ではなく Void の基盤に向かいます。
    はじめての実行で Cloudflare へのサインインを求められます。D1 と Durable Object は自動で用意され、
    `db/migrations/` のマイグレーションが適用されます。
 3. **秘密の値を設定する。**
    ```bash
-   npx void secret put TRADING_MODE            # paper
-   npx void secret put ALPACA_API_KEY_ID
-   npx void secret put ALPACA_API_SECRET_KEY
-   npx void secret put OWNER_EMAIL
-   npx void secret put SETUP_CODE
-   npx void secret put REPORT_TOKEN
-   npx void secret put NOTIFY_WEBHOOK_URL      # 任意。Slack か Discord の Webhook
+   pnpm exec void secret put ALPACA_API_KEY_ID
+   pnpm exec void secret put ALPACA_API_SECRET_KEY
+   pnpm exec void secret put OWNER_EMAIL
+   pnpm exec void secret put SETUP_CODE
+   pnpm exec void secret put REPORT_TOKEN
+   pnpm exec void secret put NOTIFY_WEBHOOK_URL      # 任意。Slack か Discord の Webhook
+   pnpm exec void secret put TRADING_MODE            # paper。最後に入れる
    ```
+   値は聞かれたときに入力します(伏せ字になります)。コマンドの引数には書きません。
+   `SETUP_CODE` と `REPORT_TOKEN` はヘッダーで送られるので、半角の英数字だけにします。
+   `TRADING_MODE` は、Alpaca の鍵を入れたあとに最後に `paper` にします。鍵がないまま paper にすると定期実行が失敗するためです。
 4. **最初の登録をする。** `https://<アプリ>/setup` で、`OWNER_EMAIL` と `SETUP_CODE` を入力します。
+   入力するのは、`OWNER_EMAIL` と `SETUP_CODE` に入れたのと同じ値です。合わないと「登録できませんでした」になります。
 5. **検証の報告を送る(任意)。**
    ```bash
    REPORT_TOKEN=... pnpm cli publish --report reports/research.json --url https://<アプリ>
