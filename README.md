@@ -97,6 +97,9 @@ pnpm cli paper    --bars data/SPY_1min.csv.gz --start 2021-01-04 --journal repor
 | `nullcheck` / `power` | 架空のデータで、検証の道具そのものを点検する                                                     |
 | `publish`             | 報告をアプリに送り、検証の画面に出す                                                             |
 
+`research` と `paper` は、`--symbol` を省略すると足のファイル名の先頭(例: `QQQ_1min.csv.gz` の `QQQ`)から銘柄を決めます。
+ファイル名から決められないときは `--symbol` で指定します。両方の銘柄が食い違うときは、警告を出して `--symbol` の指定を使います。
+
 `--long-only`(または `--no-short`)で買いだけ、`--no-vwap` で VWAP の条件なしになります。
 
 ### 合否の基準(gate-v2)

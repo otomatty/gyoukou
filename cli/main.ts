@@ -9,6 +9,9 @@
  *   pnpm cli nullcheck --seeds 20 --days 500 --oos-days 300
  *   pnpm cli power --seeds 20 --days 750 --oos-days 500 --out reports/power.json
  *   pnpm cli publish --report reports/research.json --url https://<アプリ> (REPORT_TOKEN を環境変数で渡す)
+ *
+ * research と paper は、--symbol を省略すると足のファイル名(例: SPY_1min.csv.gz)から銘柄を決める。
+ * ファイル名から決められない場合は --symbol で指定する。
  */
 
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -34,6 +37,7 @@ import { makeBars } from "../src/core/synthetic";
 import { dayKeyToIso, isoToDayKey } from "../src/core/time";
 import { backtestRange, runValidation } from "../src/core/validation";
 import { readBarsFile, readJson, writeBarsFile, writeJson } from "./io";
+import { resolveSymbol } from "./symbol";
 
 const pct = (value: number) => `${(value * 100).toFixed(2)}%`;
 const num = (value: number, digits = 2) => (Number.isFinite(value) ? value.toFixed(digits) : "—");
@@ -130,11 +134,11 @@ async function validateCommand(values: Record<string, unknown>): Promise<void> {
   }
 }
 
-async function researchCommand(values: Record<string, unknown>): Promise<void> {
+async function researchCommand(values: Record<string, unknown>, symbol: string): Promise<void> {
   const bars = readBarsFile(String(values.bars));
   const started = Date.now();
   const report = await runResearch(bars, {
-    symbol: String(values.symbol ?? "SPY"),
+    symbol,
     params: paramsFrom(values),
     cost: PAPER_COST,
     oosStart: isoToDayKey(String(values["oos-start"])),
@@ -182,7 +186,7 @@ class FileJournal implements Journal {
   }
 }
 
-async function paperCommand(values: Record<string, unknown>): Promise<void> {
+async function paperCommand(values: Record<string, unknown>, symbol: string): Promise<void> {
   const bars = readBarsFile(String(values.bars));
   const session = toSessionSeries(bars);
   const start = isoToDayKey(String(values.start));
@@ -201,7 +205,7 @@ async function paperCommand(values: Record<string, unknown>): Promise<void> {
       };
   const build = (risk: RiskManager, journal?: Journal) =>
     new TradingEngine(
-      { bookId: "replay", symbol: "SPY", capital: 100_000 },
+      { bookId: "replay", symbol, capital: 100_000 },
       { strategy: new IntradayMomentum(params), broker: new SimBroker(cost), risk, journal },
     );
 
@@ -312,9 +316,15 @@ async function main(): Promise<void> {
     case "validate":
       return validateCommand(values);
     case "research":
-      return researchCommand(values);
-    case "paper":
-      return paperCommand(values);
+    case "paper": {
+      const { symbol, warning } = resolveSymbol(values);
+      if (warning) {
+        console.error(warning);
+      }
+      return command === "research"
+        ? researchCommand(values, symbol)
+        : paperCommand(values, symbol);
+    }
     case "demo": {
       const days = Number(values.days ?? 500);
       const bars = makeBars({
