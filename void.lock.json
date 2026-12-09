@@ -13,9 +13,22 @@
     "migrations": [
       {
         "tag": "void-durable-trader-v1",
-        "new_sqlite_classes": ["TraderDurableObject"]
+        "new_sqlite_classes": [
+          "TraderDurableObject"
+        ]
       }
-    ]
+    ],
+    "account_id": "175c04a4465bcc9815b21176a852f0c0",
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "gyoukou-db",
+        "database_id": "49f21507-3140-46c0-b935-8c7232f69269",
+        "migrations_dir": "./db/migrations"
+      }
+    ],
+    "name": "gyoukou",
+    "compatibility_date": "2026-03-24"
   },
-  "text": "{\n  \"durable_objects\": {\n    \"bindings\": [\n      {\n        \"name\": \"TRADER\",\n        \"class_name\": \"TraderDurableObject\"\n      }\n    ]\n  },\n  \"migrations\": [\n    {\n      \"tag\": \"void-durable-trader-v1\",\n      \"new_sqlite_classes\": [\n        \"TraderDurableObject\"\n      ]\n    }\n  ]\n}\n"
+  "text": "{\n  \"durable_objects\": {\n    \"bindings\": [\n      {\n        \"name\": \"TRADER\",\n        \"class_name\": \"TraderDurableObject\"\n      }\n    ]\n  },\n  \"migrations\": [\n    {\n      \"tag\": \"void-durable-trader-v1\",\n      \"new_sqlite_classes\": [\n        \"TraderDurableObject\"\n      ]\n    }\n  ],\n  \"account_id\": \"175c04a4465bcc9815b21176a852f0c0\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"gyoukou-db\",\n      \"database_id\": \"49f21507-3140-46c0-b935-8c7232f69269\",\n      \"migrations_dir\": \"./db/migrations\"\n    }\n  ],\n  \"name\": \"gyoukou\",\n  \"compatibility_date\": \"2026-03-24\"\n}\n"
 }
