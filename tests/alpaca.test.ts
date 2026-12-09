@@ -6,8 +6,10 @@ import {
   fillMissingMinutes,
   monthRanges,
 } from "../src/core/alpaca/data";
+import { MockAlpaca } from "../src/core/alpaca/mock";
 import { validateBars } from "../src/core/bars";
 import { orderStateFromAlpaca } from "../src/core/broker/alpaca";
+import { MINUTE_MS } from "../src/core/time";
 
 const bar = (t: string, c = 100) => ({ t, o: c - 1, h: c + 1, l: c - 2, c, v: 50, n: 5, vw: c });
 const page = (
@@ -78,6 +80,84 @@ describe("Alpaca からの足の取得", () => {
     expect(requests[0]!.headers.get("APCA-API-KEY-ID")).toBe("key");
     expect(requests[0]!.url.searchParams.get("adjustment")).toBe("all");
     expect(requests[0]!.url.searchParams.get("timeframe")).toBe("1Min");
+    expect(requests[0]!.url.searchParams.get("limit")).toBe("10000");
+  });
+
+  it("総本数の上限に達したら先頭の足だけを返し、次のページを要求しない", async () => {
+    const { fetch, requests } = fakeFetch([
+      page([bar("2024-01-02T14:30:00Z", 100), bar("2024-01-02T14:31:00Z", 101)], "second"),
+      page([bar("2024-01-02T14:32:00Z", 102), bar("2024-01-02T14:33:00Z", 103)], "third"),
+      page([bar("2024-01-02T14:34:00Z", 104)]),
+    ]);
+    const bars = await client(fetch).getBars({
+      symbol: "SPY",
+      start: "a",
+      end: "b",
+      feed: "sip",
+      limit: 2,
+      maxBars: 3,
+    });
+    expect(bars.map((b) => b.c)).toEqual([100, 101, 102]);
+    expect(requests).toHaveLength(2);
+    expect(requests.map(({ url }) => url.searchParams.get("limit"))).toEqual(["2", "2"]);
+    expect(requests[1]!.url.searchParams.get("page_token")).toBe("second");
+  });
+
+  it.each([
+    [5, "5"],
+    [12_000, "10000"],
+  ])("maxBars が %s のとき、省略した limit を %s にする", async (maxBars, limit) => {
+    const { fetch, requests } = fakeFetch([page([bar("2024-01-02T14:30:00Z")])]);
+    const bars = await client(fetch).getBars({
+      symbol: "SPY",
+      start: "a",
+      end: "b",
+      feed: "sip",
+      maxBars,
+    });
+    expect(bars).toHaveLength(1);
+    expect(requests[0]!.url.searchParams.get("limit")).toBe(limit);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    "不正な maxBars (%s) を通信前に拒む",
+    async (maxBars) => {
+      const { fetch, requests } = fakeFetch([]);
+      await expect(
+        client(fetch).getBars({ symbol: "SPY", start: "a", end: "b", feed: "sip", maxBars }),
+      ).rejects.toThrow(RangeError);
+      expect(requests).toHaveLength(0);
+    },
+  );
+
+  it("モックで上限付きは1回で5本、上限なしは5本ずつ全ページを取得する", async () => {
+    const start = Date.UTC(2024, 0, 2, 14, 30);
+    const source = Array.from({ length: 50 }, (_, index) => ({
+      ts: start + index * MINUTE_MS,
+      open: 100,
+      high: 101,
+      low: 99,
+      close: 100,
+      volume: 50,
+    }));
+    const end = start + source.length * MINUTE_MS;
+    const mock = new MockAlpaca({ now: () => end, barSource: () => source });
+    const alpaca = client(mock.fetch);
+    const options = {
+      symbol: "SPY",
+      start: new Date(start).toISOString(),
+      end: new Date(end).toISOString(),
+      feed: "sip" as const,
+    };
+
+    const limited = await alpaca.getBars({ ...options, maxBars: 5 });
+    expect(limited).toHaveLength(5);
+    expect(mock.requests).toHaveLength(1);
+
+    const all = await alpaca.getBars({ ...options, limit: 5 });
+    expect(all.map(({ t }) => Date.parse(t))).toEqual(source.map(({ ts }) => ts));
+    expect(limited).toEqual(all.slice(0, 5));
+    expect(mock.requests).toHaveLength(11);
   });
 
   it("一時的な失敗はやり直し、鍵の誤りはやり直さない", async () => {
