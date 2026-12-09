@@ -81,9 +81,9 @@ async function check(): Promise<void> {
     start: new Date(end - 5 * 86_400_000).toISOString(),
     end: new Date(end).toISOString(),
     feed: "sip",
-    limit: 5,
+    maxBars: 5,
   });
-  console.log(`データ API: つながりました(SPY の1分足を ${bars.length} 本以上取得)`);
+  console.log(`データ API: つながりました(SPY の1分足を ${bars.length} 本取得)`);
 }
 
 async function fetchCommand(values: Record<string, unknown>): Promise<void> {

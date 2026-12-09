@@ -208,7 +208,12 @@ export class AlpacaClient {
     );
   }
 
-  /** 1分足を取得する。start と end は UTC の ISO 8601。ページをすべてたどる。 */
+  /**
+   * 1分足を取得する。start と end は UTC の ISO 8601。
+   * maxBars は取得する総本数の上限で、正の整数を指定する。省略時は全ページを取得する。
+   * limit は1ページの上限。省略時は10,000本と maxBars のうち小さい方を使う。
+   * 両方を省略した場合、1ページの上限は10,000本になる。
+   */
   async getBars(options: {
     symbol: string;
     start: string;
@@ -216,14 +221,19 @@ export class AlpacaClient {
     feed: AlpacaFeed;
     adjustment?: "raw" | "split" | "dividend" | "all";
     limit?: number;
+    maxBars?: number;
   }): Promise<Array<AlpacaBar>> {
+    const { maxBars } = options;
+    if (maxBars !== undefined && (!Number.isInteger(maxBars) || maxBars <= 0)) {
+      throw new RangeError("maxBars には正の整数を指定してください");
+    }
     const params = new URLSearchParams({
       timeframe: "1Min",
       start: options.start,
       end: options.end,
       feed: options.feed,
       adjustment: options.adjustment ?? "all",
-      limit: String(options.limit ?? 10_000),
+      limit: String(options.limit ?? Math.min(10_000, maxBars ?? 10_000)),
       sort: "asc",
     });
     const endpoint = `${this.dataUrl}/v2/stocks/${encodeURIComponent(options.symbol)}/bars`;
@@ -242,6 +252,9 @@ export class AlpacaClient {
           throw new AlpacaError("Alpaca の足データを読み取れませんでした", false);
         }
         bars.push(bar);
+      }
+      if (maxBars !== undefined && bars.length >= maxBars) {
+        return bars.slice(0, maxBars);
       }
       const token = page.next_page_token;
       if (!token) {
