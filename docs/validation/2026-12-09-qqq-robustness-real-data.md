@@ -17,7 +17,7 @@ pnpm cli validate --bars data/QQQ_1min.csv.gz --oos-start 2021-01-01
 pnpm cli research --bars data/QQQ_1min.csv.gz --oos-start 2021-01-01 --out reports/research-qqq.json
 ```
 
-`research` は `--symbol` を省略すると報告の `symbol` 欄に既定の `SPY` を記録する。計算に使った QQQ の足は、指定したファイルと報告のデータのハッシュが一致することを確かめた。
+実行した時点の `research` は、`--symbol` を省略すると報告の `symbol` 欄に `SPY` を記録していた。その後、足のファイル名から銘柄を決めるように直し、作り直した報告の `symbol` が `QQQ` になり、ほかの中身が変わらないことを確かめた。
 
 ## 結果(gate-v2: 合格)
 
