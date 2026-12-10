@@ -130,7 +130,26 @@ gate-v2 に合格した成績が、偶然や「結果を見てから選んだ設
 ## 仮想売買を始める(Cloudflare に置く)
 
 1. **Alpaca のペーパー口座の鍵を作る。** 実弾の口座の鍵は使いません。
-2. **Cloudflare に置く。**
+2. **Cloudflare に置く。** 通常は自動デプロイです。初回と緊急時だけ、手元でデプロイします。
+
+   **自動デプロイ(通常)。** main にマージすると、GitHub Actions(`.github/workflows/ci.yml`)が検査のあとにデプロイします。
+   GitHub に次の2つを登録しておきます。値は README に書きません。
+
+   | 種類                | 名前                           | 内容                                                                                                                                     |
+   | ------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+   | Repository secret   | `CLOUDFLARE_API_TOKEN`         | 対象のアカウントだけに絞ったトークン。権限は Workers Scripts: Edit(Void の文書では Workers Editor)と D1: Edit(マイグレーションの適用) |
+   | Repository variable | `CLOUDFLARE_WORKERS_SUBDOMAIN` | workers.dev のアカウントのサブドメイン。`my-team` か `my-team.workers.dev` の形。無いと、デプロイ後の確認で止まります                     |
+
+   どちらかが空だと、デプロイの最初に `::error::` を出して失敗します。
+
+   取引時間中(平日 UTC 12:50〜22:10)の push は、デプロイを見送ります。
+   Cloudflare はコードの更新時に、使用中の Durable Object の要求を止めてエラーにします。
+   売買中に止まると、Alpaca への発注は出ているのに帳簿に残らず、食い違うおそれがあります。
+   順番待ちのあいだに取引時間に入ったら、デプロイの直前でやめます。
+   見送った分は、平日 22:20 UTC の定期実行が、最新の main をデプロイします。デプロイ済みなら何もしません。
+   緊急時は、Actions の「Run workflow」で `force` を付けて実行すると、取引時間中でもデプロイします。
+
+   **手動でデプロイする(初回と緊急時)。**
    ```bash
    pnpm exec void connect --platform cloudflare
    pnpm exec void deploy --platform cloudflare
@@ -138,6 +157,7 @@ gate-v2 に合格した成績が、偶然や「結果を見てから選んだ設
    `connect` で deploy 先を Cloudflare と保存します。保存しないと、`secret put` が Cloudflare ではなく Void の基盤に向かいます。
    はじめての実行で Cloudflare へのサインインを求められます。D1 と Durable Object は自動で用意され、
    `db/migrations/` のマイグレーションが適用されます。
+   手動でも、取引時間中は避けます。deploy で `void.lock.json` が変わったら、コミットします。
 3. **秘密の値を設定する。**
    ```bash
    pnpm exec void secret put ALPACA_API_KEY_ID

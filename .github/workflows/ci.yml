@@ -4,6 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 平日の引け後(UTC 22:20)。取引時間中に見送った push を、ここでデプロイする。
+  schedule:
+    - cron: "20 22 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 取引時間中でもデプロイする(緊急時だけ)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -23,3 +35,156 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+
+  # デプロイするか決める。取引時間中は見送る。
+  # Cloudflare はコード更新時に、使用中の Durable Object の要求を止めてエラーにする。
+  # 売買中に止まると、Alpaca へ発注が出たのに帳簿に残らないことがある。
+  gate:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      go: ${{ steps.decide.outputs.go }}
+    steps:
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          FORCE: ${{ inputs.force }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # 取引時間: UTC の平日 12:50 以上 22:10 未満(売買の定期実行 13:00〜21:59 の前後に 10 分の余裕)。
+          # NOW_DOW と NOW_HM は手元で試すための差し替え口。
+          DOW="${NOW_DOW:-$(date -u +%u)}"
+          HM="${NOW_HM:-$(date -u +%H%M)}"
+          trading=false
+          if [ "$DOW" -ge 1 ] && [ "$DOW" -le 5 ] \
+            && [ "$((10#$HM))" -ge 1250 ] && [ "$((10#$HM))" -lt 2210 ]; then
+            trading=true
+          fi
+
+          # 最後に成功した production のデプロイの sha を出す。無ければ何も出さない。
+          # 新しい deployment から順に見て、最新の status が success の最初のものを使う。
+          last_success_sha() {
+            local rows id sha state
+            rows=$(gh api "repos/${GITHUB_REPOSITORY}/deployments?environment=production&per_page=20" \
+              --jq '.[] | "\(.id) \(.sha)"') || return 1
+            while read -r id sha; do
+              [ -n "$id" ] || continue
+              state=$(gh api "repos/${GITHUB_REPOSITORY}/deployments/${id}/statuses?per_page=1" \
+                --jq '.[0].state // empty') || return 1
+              if [ "$state" = "success" ]; then
+                echo "$sha"
+                return 0
+              fi
+            done <<< "$rows"
+            return 0
+          }
+
+          go=true
+          case "$EVENT" in
+            push)
+              if [ "$trading" = true ]; then
+                go=false
+                echo "::notice::取引時間中なので見送ります。平日 22:20 UTC の定期実行でデプロイします"
+              fi
+              ;;
+            schedule)
+              if [ "$trading" = true ]; then
+                go=false
+                echo "::notice::取引時間中なので見送ります"
+              elif ! deployed=$(last_success_sha); then
+                # 照会に失敗したら、安全側に倒して見送る。次の定期実行か手動で足りる。
+                go=false
+                echo "::warning::デプロイ履歴の照会に失敗したので、今回は見送ります"
+              elif [ "$deployed" = "$GITHUB_SHA" ]; then
+                go=false
+                echo "::notice::デプロイ済みです(${GITHUB_SHA})"
+              fi
+              ;;
+            workflow_dispatch)
+              if [ "$trading" = true ] && [ "$FORCE" != "true" ]; then
+                go=false
+                echo "::notice::取引時間中なので見送ります。force を付けて実行すると、取引時間中でもデプロイします"
+              fi
+              ;;
+          esac
+
+          echo "go=${go}" >> "${GITHUB_OUTPUT:-/dev/stdout}"
+
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    # GitHub の Deployments に記録される。gate が「デプロイ済みか」を調べるのに使う。
+    # Environment に承認者を付ければ、手動承認にもできる。
+    environment: production
+    # 途中で止めるとマイグレーションや切り替えが半端になるので、走っているデプロイは取り消さない。
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    timeout-minutes: 30
+    steps:
+      # 必要な設定が無いと、deploy の最後で分かりにくく止まる。先に足りないものを示す。
+      - name: 設定の有無を確かめる
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::Repository secret CLOUDFLARE_API_TOKEN が空です"
+            missing=1
+          fi
+          if [ -z "${CLOUDFLARE_WORKERS_SUBDOMAIN:-}" ]; then
+            echo "::error::Repository variable CLOUDFLARE_WORKERS_SUBDOMAIN が空です"
+            missing=1
+          fi
+          exit "$missing"
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          check-latest: true
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # gate の判定のあと、順番待ちや install のあいだに取引時間に入ることがある。
+      # デプロイの直前にもう一度確かめ、取引時間中なら(force 付きの手動実行を除き)やめる。
+      - name: 取引時間でないことをもう一度確かめる
+        env:
+          EVENT: ${{ github.event_name }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          # NOW_DOW と NOW_HM は手元で試すための差し替え口。
+          DOW="${NOW_DOW:-$(date -u +%u)}"
+          HM="${NOW_HM:-$(date -u +%H%M)}"
+          if [ "$DOW" -ge 1 ] && [ "$DOW" -le 5 ] \
+            && [ "$((10#$HM))" -ge 1250 ] && [ "$((10#$HM))" -lt 2210 ] \
+            && ! { [ "$EVENT" = "workflow_dispatch" ] && [ "$FORCE" = "true" ]; }; then
+            echo "::error::待っているあいだに取引時間に入ったので、デプロイをやめます。平日 22:20 UTC の定期実行でデプロイします"
+            exit 1
+          fi
+      # CI には .void/project.json が無いので、--platform cloudflare が要る。
+      # D1 のマイグレーション(db/migrations/)もここで適用される。
+      - name: デプロイ
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+        run: pnpm exec void deploy --platform cloudflare
+      # lock が変わっても失敗にはしない。コミットし忘れに気づけるよう、警告と差分を出す。
+      - name: void.lock.json の変更を確かめる
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet -- void.lock.json; then
+            echo "::warning::void.lock.json が変わりました。手元で deploy して lock を更新し、コミットしてください"
+            git diff -- void.lock.json
+          fi
