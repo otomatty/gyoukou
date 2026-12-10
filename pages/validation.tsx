@@ -288,7 +288,7 @@ function Research({ data, power }: { data: NonNullable<Props["research"]>; power
           <GateChecks gate={report.base.gate} />
         </Card>
         <Card title="検証期間の資金の推移(開始を 1 とする)">
-          <div className="min-w-0 overflow-hidden">
+          <div className="min-w-0 overflow-x-clip">
             <LineChart
               ariaLabel="検証期間の資金の推移"
               width={288}

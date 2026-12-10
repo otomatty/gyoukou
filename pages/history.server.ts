@@ -26,8 +26,15 @@ export const loader = defineHandler(async (c) => {
     .groupBy(journal.day)
     .as("problem_counts");
 
-  const [daily, stage, problemRows] = await Promise.all([
+  const [daily, journalDays, stage, problemRows] = await Promise.all([
     db.select().from(dailyResults).orderBy(asc(dailyResults.day)),
+    db
+      .select({ day: journal.day })
+      .from(journal)
+      .where(inArray(journal.kind, KINDS))
+      .groupBy(journal.day)
+      .orderBy(desc(journal.day))
+      .limit(120),
     paperStageDecision((env as unknown as { DB: never }).DB),
     db
       .select({
@@ -39,9 +46,11 @@ export const loader = defineHandler(async (c) => {
       .from(problemCounts)
       .innerJoin(journal, eq(journal.id, problemCounts.latestId)),
   ]);
-  const selectedDay = daily.some((row) => row.day === requestedDay)
-    ? requestedDay
-    : (daily.at(-1)?.day ?? null);
+  const days = [...new Set([...daily.map((row) => row.day), ...journalDays.map((row) => row.day)])].sort(
+    (a, b) => b - a,
+  );
+  const selectedDay =
+    requestedDay !== null && days.includes(requestedDay) ? requestedDay : (days[0] ?? null);
   const rows =
     selectedDay === null
       ? []
@@ -64,5 +73,5 @@ export const loader = defineHandler(async (c) => {
     ...row,
     fields: JSON.parse(row.fields) as Record<string, unknown>,
   }));
-  return { daily, stage, problems, onlyProblems, selectedDay, records };
+  return { daily, days, stage, problems, onlyProblems, selectedDay, records };
 });

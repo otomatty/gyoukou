@@ -16,14 +16,13 @@ const NOTE = "text-xs text-kumo-subtle";
 const pnlColor = (value: number) =>
   value > 0 ? "text-kumo-success" : value < 0 ? "text-kumo-danger" : "";
 
-export default function History({ daily, stage, problems, onlyProblems, selectedDay, records }: Props) {
+export default function History({ daily, days, stage, problems, onlyProblems, selectedDay, records }: Props) {
   const router = useRouter();
   const main = daily.filter((row) => row.book === "main");
   const first = main[0];
   const latest = main.at(-1);
   const change = first && latest ? latest.equityEnd - first.equityStart : 0;
   const passedCount = stage.checks.filter((check) => check.passed).length;
-  const days = [...new Set(daily.map((row) => row.day))].reverse();
   const visibleDays = (onlyProblems ? days.filter((day) => problems[day]) : days).slice(0, 120);
   const byKey = new Map(daily.map((row) => [`${row.book}:${row.day}`, row]));
   const selectedMain = byKey.get(`main:${selectedDay}`);
@@ -98,7 +97,7 @@ export default function History({ daily, stage, problems, onlyProblems, selected
                     開始から <span className={pnlColor(change)}>{signedUsd(change)}</span>({main.length} 営業日)
                   </p>
                 </div>
-                <div className="min-w-0 overflow-hidden">
+                <div className="min-w-0 overflow-x-clip">
                   <LineChart
                     ariaLabel="主の帳簿の資金の推移"
                     width={288}
