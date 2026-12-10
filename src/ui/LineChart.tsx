@@ -107,6 +107,10 @@ export function LineChart({
           style={{
             left: `${(x(hover) / width) * 100}%`,
             top: `${(y(hovered.value) / height) * 100}%`,
+            // 端に近い点では、吹き出しが図からはみ出さないように寄せ方を変える。
+            transform: `translate(${
+              x(hover) / width < 0.25 ? "0" : x(hover) / width > 0.75 ? "-100%" : "-50%"
+            }, -110%)`,
           }}
         >
           {hovered.label} {format(hovered.value)}
