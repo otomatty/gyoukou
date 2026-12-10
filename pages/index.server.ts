@@ -1,16 +1,21 @@
 import { fills, journal, liveBars } from "@schema";
+import { env } from "cloudflare:workers";
 import { defineHandler } from "void";
 import type { InferProps } from "void";
 import { and, asc, db, desc, eq, inArray } from "void/db";
 import { z } from "zod";
 import { Trader } from "../durable-objects/trader";
 import { sessionCloseUtcMs, sessionOpenUtcMs } from "../src/core/time";
+import { paperStageDecision } from "../src/server/stage";
 
 export type Props = InferProps<typeof loader>;
 
 export const loader = defineHandler(async () => {
   const trader = Trader.get("main");
-  const status = await trader.status();
+  const [status, stage] = await Promise.all([
+    trader.status(),
+    paperStageDecision((env as unknown as { DB: never }).DB),
+  ]);
   // 今日の取引日。取引時間外は、足が残っている最後の日を見せる。
   let day = status.session?.day ?? null;
   if (day === null) {
@@ -25,6 +30,7 @@ export const loader = defineHandler(async () => {
   if (day === null) {
     return {
       status,
+      stage,
       day: null,
       openMs: 0,
       closeMs: 0,
@@ -68,6 +74,7 @@ export const loader = defineHandler(async () => {
     .limit(40);
   return {
     status,
+    stage,
     day,
     openMs: sessionOpenUtcMs(day),
     closeMs: sessionCloseUtcMs(day),

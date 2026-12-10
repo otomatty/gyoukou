@@ -1,9 +1,11 @@
 import { defineMiddleware } from "void";
 import { getUser, requireAuth } from "void/auth";
+import { resolveMode } from "../src/server/config";
+import type { TradingMode } from "../src/server/config";
 
 declare module "void" {
   interface CloudContextVariables {
-    shared: { auth: { user: { email: string } | null } };
+    shared: { auth: { user: { email: string } | null }; mode: TradingMode };
   }
 }
 
@@ -23,6 +25,9 @@ export default defineMiddleware(async (c, next) => {
     }
   }
   const user = getUser();
-  c.set("shared", { auth: { user: user ? { email: user.email } : null } });
+  c.set("shared", {
+    auth: { user: user ? { email: user.email } : null },
+    mode: resolveMode(c.env).mode,
+  });
   await next();
 });

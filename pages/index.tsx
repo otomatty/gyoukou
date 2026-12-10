@@ -1,4 +1,8 @@
-import { action, useRouter } from "@void/react";
+import { Banner } from "@cloudflare/kumo/components/banner";
+import { Button } from "@cloudflare/kumo/components/button";
+import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Meter } from "@cloudflare/kumo/components/meter";
+import { Link, action, useRouter } from "@void/react";
 import { useEffect, useState } from "react";
 import { SessionChart } from "../src/ui/SessionChart";
 import {
@@ -6,8 +10,8 @@ import {
   isoDay,
   jst,
   ny,
+  pct,
   reasonLabel,
-  signClass,
   signedPct,
   signedUsd,
   usd,
@@ -65,10 +69,22 @@ function headline(status: Status): {
   }
 }
 
-const MODE_LABELS = { demo: "デモ(架空の値動き)", paper: "ペーパー口座", live: "実弾" } as const;
+// 状態の調子(tone)を、Kumo の Banner の見た目に対応づける。
+const BANNER_VARIANTS = {
+  open: "default",
+  idle: "secondary",
+  warn: "alert",
+  stop: "error",
+} as const;
+
+const pnlColor = (value: number) =>
+  value > 0 ? "text-kumo-success" : value < 0 ? "text-kumo-danger" : "";
+
+const HISTORY_LINK = "text-sm font-medium text-kumo-link underline underline-offset-2";
 
 export default function Dashboard({
   status,
+  stage,
   day,
   openMs,
   closeMs,
@@ -108,32 +124,178 @@ export default function Dashboard({
   };
   const control = (name: ControlAction, done: string) => run("/?control", { action: name }, done);
 
-  const lossLimit =
-    main && status.risk.dailyLossPct !== null ? main.equityStart * status.risk.dailyLossPct : null;
-  const lossUsed = main && lossLimit ? Math.min(1, Math.max(0, -main.pnlToday / lossLimit)) : 0;
+  const { risk } = status;
+  const lossLimit = main && risk.dailyLossPct !== null ? main.equityStart * risk.dailyLossPct : 0;
+  const loss = Math.max(0, -(main?.pnlToday ?? 0));
+  const lossUsed = lossLimit > 0 ? Math.min(1, loss / lossLimit) : 0;
+  const stageDays = stage.checks.find((check) => check.id === "days");
+  const incidents = stage.checks.find((check) => check.id === "incidents");
+  const shadow = status.books.find((book) => book.id === "shadow");
+  const pnl = main?.pnlToday ?? 0;
   const mainFills = fills.filter((fill) => fill.book === "main");
 
   return (
-    <>
-      <section className="band" data-tone={head.tone} aria-live="polite">
-        <div className="row">
-          <span className="mode" data-mode={status.mode}>
-            {MODE_LABELS[status.mode]}
+    <div className="flex flex-col gap-4 text-kumo-default tabular-nums">
+      <Banner
+        aria-live="polite"
+        variant={BANNER_VARIANTS[head.tone]}
+        className="[&>div>div:first-child>p]:text-[16px] [&>div>div:first-child>p]:font-bold max-sm:[&>div]:flex-col max-sm:[&>div]:items-stretch max-sm:[&>div>div:last-child>button]:w-full"
+        title={head.title}
+        description={
+          <span className="wrap-anywhere">
+            {head.sub}
+            {status.lastBarTs !== null &&
+              ` 最後の足は ${ny(status.lastBarTs + 60_000)}(日本時間 ${jst(status.lastBarTs + 60_000)})、$${status.lastBarClose?.toFixed(2)}。`}
+            {status.modeNote && <span className="mt-1 block">{status.modeNote}</span>}
           </span>
-          {status.modeNote && <span className="note">{status.modeNote}</span>}
-        </div>
-        <p className="headline">{head.title}</p>
-        <p className="sub">
-          {head.sub}
-          {status.lastBarTs !== null &&
-            ` 最後の足は ${ny(status.lastBarTs + 60_000)}(日本時間 ${jst(status.lastBarTs + 60_000)})、$${status.lastBarClose?.toFixed(2)}。`}
-        </p>
-      </section>
+        }
+        action={
+          main?.stopped ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="lg"
+              disabled={busy}
+              onClick={() => void control("reset", "停止を解除しました")}
+            >
+              停止を解除する
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="destructive"
+              size="lg"
+              disabled={busy || confirmKill}
+              onClick={() => setConfirmKill(true)}
+            >
+              緊急停止
+            </Button>
+          )
+        }
+      />
 
-      <div className="grid">
-        <div>
-          <section className="panel">
-            <h2>{day ? `${isoDay(day)} の値動きと建玉` : "値動きと建玉"}</h2>
+      {confirmKill && !main?.stopped && (
+        <div
+          className="flex flex-col gap-3 rounded-lg border border-kumo-danger bg-kumo-danger-tint p-4 text-sm text-kumo-danger"
+          role="group"
+          aria-labelledby="confirm-kill-message"
+        >
+          <p id="confirm-kill-message">
+            緊急停止します。建玉を成行で決済し、解除するまで注文を出しません。
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="destructive"
+              size="lg"
+              disabled={busy}
+              onClick={() => void control("kill", "緊急停止しました")}
+            >
+              緊急停止する
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              disabled={busy}
+              onClick={() => setConfirmKill(false)}
+            >
+              やめる
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <p className="text-sm wrap-anywhere text-kumo-subtle empty:absolute" role="status">
+        {flash}
+      </p>
+
+      <div className="m-0 grid grid-cols-1 items-stretch gap-4 md:grid-cols-3">
+        <LayerCard className="min-w-0">
+          <LayerCard.Secondary>
+            <h2 className="text-sm font-medium">今日の損益</h2>
+          </LayerCard.Secondary>
+          <LayerCard.Primary className="grow">
+            <p className={pnlColor(pnl)}>
+              <strong className="text-2xl">{signedUsd(pnl)}</strong>{" "}
+              <span className="text-sm">
+                {main ? signedPct(main.equityStart ? pnl / main.equityStart : 0) : "—"}
+              </span>
+            </p>
+            <p className="text-sm text-kumo-subtle">
+              資金 {main ? `${usd(main.equity, 0)}(開始時 ${usd(main.equityStart, 0)})` : "—"}
+            </p>
+          </LayerCard.Primary>
+        </LayerCard>
+
+        <LayerCard className="min-w-0">
+          <LayerCard.Secondary>
+            <h2 className="text-sm font-medium">損失の上限まで</h2>
+          </LayerCard.Secondary>
+          <LayerCard.Primary className="grow">
+            {risk.dailyLossPct === null ? (
+              <p className="text-2xl font-bold">上限なし</p>
+            ) : (
+              <>
+                <p className="text-2xl font-bold">
+                  残り {main ? usd(Math.max(0, lossLimit - loss)) : "—"}
+                </p>
+                {main && (
+                  <Meter
+                    label="上限までの使用率"
+                    value={Math.round(lossUsed * 100)}
+                    indicatorClassName={
+                      lossUsed > 0.7 ? "from-kumo-danger via-kumo-danger to-kumo-danger" : undefined
+                    }
+                  />
+                )}
+                <p className="text-sm text-kumo-subtle">
+                  上限は資金の {pct(risk.dailyLossPct, 1)}。達すると決済して今日は止まります。
+                </p>
+              </>
+            )}
+          </LayerCard.Primary>
+        </LayerCard>
+
+        <LayerCard className="min-w-0">
+          <LayerCard.Secondary>
+            <h2 className="text-sm font-medium">次の段階まで</h2>
+          </LayerCard.Secondary>
+          <LayerCard.Primary className="grow">
+            <p className="text-2xl font-bold">
+              {stageDays?.value ?? "—"} / {stageDays?.threshold ?? "—"}{" "}
+              <span className="text-sm font-medium">営業日</span>
+            </p>
+            {stageDays && stageDays.value !== null && (
+              <Meter
+                label="営業日の進み具合"
+                showValue={false}
+                value={Math.min(stageDays.value, stageDays.threshold)}
+                max={stageDays.threshold}
+              />
+            )}
+            <p className="text-sm text-kumo-subtle">
+              仮想売買の段階。事故 {incidents?.value ?? "—"} 件。
+            </p>
+            <Link href="/history" className={HISTORY_LINK}>
+              条件を見る
+            </Link>
+          </LayerCard.Primary>
+        </LayerCard>
+      </div>
+
+      <LayerCard className="min-w-0">
+        <LayerCard.Secondary>
+          <h2 className="text-sm font-medium">
+            {day ? `${isoDay(day)} の値動きと建玉` : "値動きと建玉"}
+          </h2>
+        </LayerCard.Secondary>
+        <LayerCard.Primary>
+          {day === null ? (
+            <p className="text-sm text-kumo-subtle">
+              まだ値動きの記録がありません。取引時間になると、ここに図が出ます。
+            </p>
+          ) : (
             <SessionChart
               openMs={openMs}
               closeMs={closeMs}
@@ -143,256 +305,145 @@ export default function Dashboard({
               fills={mainFills}
               closeLeadMinutes={2}
             />
-          </section>
+          )}
+        </LayerCard.Primary>
+      </LayerCard>
 
-          <section className="panel">
-            <h2>帳簿</h2>
-            <div className="scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>帳簿</th>
-                    <th>形</th>
-                    <th className="num">建玉</th>
-                    <th className="num">今日の損益</th>
-                    <th className="num">資金</th>
-                    <th className="num">最高値からの下落</th>
-                    <th className="num">注文</th>
-                    <th>状態</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {status.books.map((book) => (
-                    <tr key={book.id}>
-                      <td>{book.label}</td>
-                      <td>{book.allowShort ? "売りあり" : "買いだけ"}</td>
-                      <td className="num">
-                        {book.position === 0
-                          ? "なし"
-                          : `${book.position > 0 ? "買い" : "売り"} ${Math.abs(book.position)}株`}
-                      </td>
-                      <td className={`num ${signClass(book.pnlToday)}`}>
-                        {signedUsd(book.pnlToday)}
-                      </td>
-                      <td className="num">{usd(book.equity)}</td>
-                      <td className="num">{(book.maxDrawdown * 100).toFixed(2)}%</td>
-                      <td className="num">{book.nOrders}</td>
-                      <td>
-                        {book.stopped ? (
-                          <span className="tag ng">停止({reasonLabel(book.stopReason)})</span>
-                        ) : book.haltedForDay ? (
-                          <span className="tag warn">今日は停止</span>
-                        ) : book.blocked ? (
-                          <span className="tag warn">今日は建てない</span>
-                        ) : book.paused ? (
-                          <span className="tag warn">新規停止</span>
-                        ) : (
-                          <span className="tag ok">稼働</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="note">
-              影の帳簿は発注せず、同じ足で約定を計算するだけです。主の帳簿と反対の形を並べて記録します。
-            </p>
-          </section>
-
-          <section className="panel">
-            <h2>今日の出来事</h2>
+      <div className="m-0 grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <LayerCard className="min-w-0">
+          <LayerCard.Secondary>
+            <h2 className="text-sm font-medium">今日の出来事</h2>
+          </LayerCard.Secondary>
+          <LayerCard.Primary>
             {events.length === 0 ? (
-              <p className="empty">まだ出来事はありません。約定や停止があると、ここに並びます。</p>
+              <p className="py-4 text-sm text-kumo-subtle">
+                まだ出来事はありません。約定や停止があると、ここに並びます。
+              </p>
             ) : (
-              <ul className="events">
+              <ul className="flex flex-col gap-1.5 text-sm wrap-anywhere">
                 {events.map((event, i) => {
                   const line = describeEvent(event);
                   if (!line) {
                     return null;
                   }
                   return (
-                    <li key={i} data-tone={line.tone}>
-                      <time>{ny(line.ts)}</time>
+                    <li key={i} className={line.tone === "bad" ? "text-kumo-danger" : undefined}>
+                      <time className="mr-2.5 text-kumo-subtle">{ny(line.ts)}</time>
                       {line.text}
                     </li>
                   );
                 })}
               </ul>
             )}
-          </section>
-        </div>
+            <Link href="/history" className={HISTORY_LINK}>
+              過去の日の記録は「ふり返り」で見る
+            </Link>
+          </LayerCard.Primary>
+        </LayerCard>
 
-        <aside className="stack">
-          <section className="panel">
-            <h2>今日の損益(主の帳簿)</h2>
-            <p className={`figure-number ${signClass(main?.pnlToday ?? 0)}`}>
-              {signedUsd(main?.pnlToday ?? 0)}
-            </p>
-            <p className="note">
-              {main ? signedPct(main.equityStart ? main.pnlToday / main.equityStart : 0) : "—"}
-              (開始時の資金 {usd(main?.equityStart ?? 0, 0)})
-            </p>
-            {lossLimit !== null && (
-              <>
-                <div
-                  className="meter"
-                  data-level={lossUsed > 0.7 ? "high" : "low"}
-                  role="meter"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round(lossUsed * 100)}
-                  aria-label="1日の損失の上限までの使用率"
-                  style={{ marginTop: 12 }}
-                >
-                  <i style={{ width: `${lossUsed * 100}%` }} />
-                </div>
-                <p className="note">
-                  損失の上限 {usd(lossLimit, 0)} のうち {Math.round(lossUsed * 100)}%
-                  を使用。達すると決済して今日は止まります。
-                </p>
-              </>
-            )}
-          </section>
-
-          <section className="panel">
-            <h2>操作</h2>
-            <div className="controls">
-              {main?.paused ? (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => void control("resume", "新規を再開しました")}
-                >
-                  新規を再開する<small>戦略の判断どおりに建てます</small>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => void control("pause", "新規を停止しました")}
-                >
-                  新規を止める<small>持っている建玉は、戦略が手仕舞うまで残します</small>
-                </button>
-              )}
-              <button
+        <aside className="flex min-w-0 flex-col gap-4">
+          <LayerCard>
+            <LayerCard.Secondary>
+              <h2 className="text-sm font-medium">ほかの操作</h2>
+            </LayerCard.Secondary>
+            <LayerCard.Primary>
+              <Button
                 type="button"
-                className="btn"
+                variant="secondary"
+                size="lg"
+                className="w-full"
                 disabled={busy}
+                aria-describedby="new-orders-note"
+                onClick={() =>
+                  void (main?.paused
+                    ? control("resume", "新規を再開しました")
+                    : control("pause", "新規を停止しました"))
+                }
+              >
+                {main?.paused ? "新規を再開する" : "新規を止める"}
+              </Button>
+              <p id="new-orders-note" className="text-xs text-kumo-subtle">
+                {main?.paused
+                  ? "戦略の判断どおりに建てます"
+                  : "持っている建玉は、戦略が手仕舞うまで残します"}
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                className="w-full"
+                disabled={busy}
+                aria-describedby="flatten-note"
                 onClick={() => void control("flatten", "全決済しました")}
               >
-                全決済する<small>成行で決済し、新規も止めます</small>
-              </button>
-              {confirmKill ? (
-                <div className="confirm">
-                  <p>緊急停止します。建玉を成行で決済し、解除するまで注文を出しません。</p>
-                  <div className="row">
-                    <button
-                      type="button"
-                      className="btn danger solid"
-                      disabled={busy}
-                      onClick={() => void control("kill", "緊急停止しました")}
-                    >
-                      緊急停止する
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={busy}
-                      onClick={() => setConfirmKill(false)}
-                    >
-                      やめる
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="btn danger"
-                  disabled={busy || main?.stopped}
-                  onClick={() => setConfirmKill(true)}
-                >
-                  緊急停止<small>確認のあと、すぐ決済して止めます</small>
-                </button>
-              )}
-              {main?.stopped && (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => void control("reset", "停止を解除しました")}
-                >
-                  停止を解除する<small>建玉が無いときだけ解除できます</small>
-                </button>
-              )}
-            </div>
-            <p className="flash" role="status">
-              {flash}
-            </p>
-          </section>
+                全決済する
+              </Button>
+              <p id="flatten-note" className="text-xs text-kumo-subtle">
+                成行で決済し、新規も止めます
+              </p>
+              <div className="space-y-1 border-t border-kumo-line pt-2 text-xs text-kumo-subtle">
+                {shadow && (
+                  <p>
+                    影の帳簿({shadow.allowShort ? "売りあり" : "買いだけ"})の今日の損益{" "}
+                    <span className={pnlColor(shadow.pnlToday)}>{signedUsd(shadow.pnlToday)}</span>
+                  </p>
+                )}
+                <p>
+                  リスクの上限: 1日の損失{" "}
+                  {risk.dailyLossPct === null ? "なし" : pct(risk.dailyLossPct, 1)}、最高値からの下落{" "}
+                  {risk.maxDrawdownPct === null ? "なし" : pct(risk.maxDrawdownPct, 0)}(いま{" "}
+                  {main ? pct(main.maxDrawdown) : "—"})、注文{" "}
+                  {risk.maxOrdersPerDay === null ? "上限なし" : `${risk.maxOrdersPerDay} 件`}(いま{" "}
+                  {main?.nOrders ?? "—"} 件)、発注エラーの連続{" "}
+                  {risk.maxConsecutiveErrors === null ? "上限なし" : `${risk.maxConsecutiveErrors} 回`}
+                </p>
+              </div>
+            </LayerCard.Primary>
+          </LayerCard>
 
           {status.mode === "demo" && (
-            <section className="panel">
-              <h2>デモの時計</h2>
-              <p className="note">
-                デモでは時刻が自動では進みません。仮の時刻は ニューヨーク {ny(status.now)} です。
-              </p>
-              <div className="controls" style={{ marginTop: 10 }}>
-                <button
+            <LayerCard>
+              <LayerCard.Secondary>
+                <h2 className="text-sm font-medium">デモの時計</h2>
+              </LayerCard.Secondary>
+              <LayerCard.Primary>
+                <p className="text-sm text-kumo-subtle">
+                  デモでは時刻が自動では進みません。仮の時刻は ニューヨーク {ny(status.now)} です。
+                </p>
+                <Button
                   type="button"
-                  className="btn primary"
+                  variant="primary"
+                  size="lg"
                   disabled={busy}
                   onClick={() => void run("/?demo", { step: "30m" }, "30分進めました")}
                 >
                   30分進める
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="btn"
+                  variant="secondary"
+                  size="lg"
                   disabled={busy}
                   onClick={() => void run("/?demo", { step: "day" }, "1日の終わりまで進めました")}
                 >
                   1日の終わりまで進める
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="btn"
+                  variant="secondary"
+                  size="lg"
                   disabled={busy}
                   onClick={() =>
                     void run("/?demo", { step: "reset" }, "デモを最初からやり直しました")
                   }
                 >
                   デモをやり直す
-                </button>
-              </div>
-            </section>
+                </Button>
+              </LayerCard.Primary>
+            </LayerCard>
           )}
-
-          <section className="panel">
-            <h2>リスクの上限</h2>
-            <dl className="kv">
-              <dt>1日の損失</dt>
-              <dd>
-                {status.risk.dailyLossPct !== null
-                  ? `資金の ${(status.risk.dailyLossPct * 100).toFixed(1)}%`
-                  : "なし"}
-              </dd>
-              <dt>最高値からの下落</dt>
-              <dd>
-                {status.risk.maxDrawdownPct !== null
-                  ? `${(status.risk.maxDrawdownPct * 100).toFixed(0)}% で停止`
-                  : "なし"}
-              </dd>
-              <dt>1日の注文数</dt>
-              <dd>{status.risk.maxOrdersPerDay ?? "なし"}</dd>
-              <dt>発注エラーの連続</dt>
-              <dd>{status.risk.maxConsecutiveErrors ?? "なし"} 回で停止</dd>
-            </dl>
-          </section>
         </aside>
       </div>
-    </>
+    </div>
   );
 }

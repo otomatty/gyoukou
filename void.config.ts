@@ -3,6 +3,7 @@ import { defineConfig } from "void/config";
 export default defineConfig({
   routing: {
     typedRoutes: true,
+    redirects: { "/journal": "/history" },
   },
   worker: {
     compatibility_date: "2026-03-24",

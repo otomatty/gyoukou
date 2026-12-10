@@ -1,0 +1,20 @@
+@layer theme, base, legacy, components, utilities;
+
+/*
+ * Kumo と Tailwind v4 の読み込み。Kumo の文書どおりの順に並べる。
+ * @source の相対パスは、この CSS ファイルの場所(pages/)から数える。
+ * ページ全体と図の規則は Tailwind の初期化より後、ユーティリティより前に置く。
+ */
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import "@cloudflare/kumo/styles/tailwind";
+@import "tailwindcss";
+@import "./style.css" layer(legacy);
+
+/* Kumo の既定は明色。OS が暗色なら light-dark() も暗色を使う。 */
+@layer base {
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-mode]) {
+      color-scheme: dark;
+    }
+  }
+}
