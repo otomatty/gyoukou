@@ -78,6 +78,8 @@ pnpm dev
 
 ## 検証と研究(コマンド)
 
+新しい仮説を検証する前に、仮説と合格の条件を台帳に書きます([試した候補の台帳](docs/research-ledger.md))。運用のロジックは、見直しの区切りまで固定します([研究と見直しの進め方](docs/research-process.md))。
+
 鍵は環境変数 `ALPACA_API_KEY_ID` と `ALPACA_API_SECRET_KEY` に設定します。リポジトリやコマンドの引数には書きません。
 
 ```bash
@@ -272,3 +274,5 @@ uv run --project <daytrade-bot のパス> python tools/golden/make_fixtures.py t
 - [要件定義](docs/requirements.md)
 - [設計](docs/design.md)
 - [検証の記録](docs/validation/)
+- [研究と見直しの進め方](docs/research-process.md)
+- [試した候補の台帳](docs/research-ledger.md)
