@@ -11,6 +11,8 @@ export default defineConfig({
     // いまの Worker の公開の設定(deploy でこれを保つ)。変えるときはここを直す。
     workers_dev: true,
     preview_urls: true,
+    // routes はなし(書かないと前の版の routes を保とうとして deploy が止まる)。
+    routes: [],
   },
   head: {
     title: "暁光",
