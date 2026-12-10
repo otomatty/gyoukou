@@ -5,7 +5,7 @@
  * 発注のあと少しだけ待って約定を確かめる(成行注文は取引時間中ならすぐ約定する)。
  */
 
-import type { AlpacaClient, AlpacaOrder } from "../alpaca/client";
+import type { AlpacaClient, AlpacaFeed, AlpacaOrder } from "../alpaca/client";
 import { AlpacaError } from "../alpaca/client";
 import type { Broker, OrderRequest, OrderState, OrderStatus } from "./types";
 
@@ -42,7 +42,20 @@ export interface AlpacaBrokerOptions {
   settlePolls?: number;
   settleDelayMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** 指定すると、発注の直前にこの種類の気配を取って、スリッページの基準にする。未指定なら取らない。 */
+  quoteFeed?: AlpacaFeed;
+  /** 現在時刻(ミリ秒)。気配の古さを測る。未指定なら Date.now()。模擬の時刻で動かすときに渡す。 */
+  now?: () => number;
 }
+
+/** 気配の幅が仲値のこの割合を超えたら、基準にしない。 */
+const MAX_QUOTE_SPREAD_RATIO = 0.01;
+
+/** 気配の時刻がこれ(ミリ秒)より古ければ、基準にしない。古い気配から発注までの値動きが混ざるため。 */
+const MAX_QUOTE_AGE_MS = 10_000;
+
+/** 時計のずれで気配の時刻が現在より先になるのを、この幅(ミリ秒)までは許す。 */
+const MAX_QUOTE_LEAD_MS = 5000;
 
 export class AlpacaBroker implements Broker {
   readonly kind = "alpaca";
@@ -51,11 +64,15 @@ export class AlpacaBroker implements Broker {
   private readonly settleDelayMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly brokerIds = new Map<string, string>();
+  private readonly quoteFeed: AlpacaFeed | undefined;
+  private readonly now: () => number;
 
   constructor(
     private readonly client: AlpacaClient,
     options: AlpacaBrokerOptions = {},
   ) {
+    this.quoteFeed = options.quoteFeed;
+    this.now = options.now ?? (() => Date.now());
     this.settlePolls = options.settlePolls ?? 3;
     this.settleDelayMs = options.settleDelayMs ?? 400;
     this.sleep =
@@ -64,6 +81,38 @@ export class AlpacaBroker implements Broker {
         new Promise((resolve) => {
           setTimeout(resolve, ms);
         }));
+  }
+
+  async referencePrice(symbol: string): Promise<number | null> {
+    if (this.quoteFeed === undefined) {
+      return null;
+    }
+    try {
+      const quote = await this.client.getLatestQuote(symbol, this.quoteFeed);
+      if (!quote) {
+        return null;
+      }
+      const { bid, ask } = quote;
+      // 時刻が欠けている・読めない、古すぎる、先すぎる気配は基準にしない。
+      const quoteTs = Date.parse(quote.ts);
+      if (!Number.isFinite(quoteTs)) {
+        return null;
+      }
+      const age = this.now() - quoteTs;
+      if (age > MAX_QUOTE_AGE_MS || -age > MAX_QUOTE_LEAD_MS) {
+        return null;
+      }
+      if (!(bid > 0) || !(ask > 0) || ask < bid) {
+        return null;
+      }
+      const mid = (bid + ask) / 2;
+      if ((ask - bid) / mid > MAX_QUOTE_SPREAD_RATIO) {
+        return null;
+      }
+      return mid;
+    } catch {
+      return null;
+    }
   }
 
   async submit(order: OrderRequest): Promise<OrderState> {

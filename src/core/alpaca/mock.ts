@@ -178,6 +178,20 @@ export class MockAlpaca {
         avg_entry_price: "0",
       });
     }
+    const quoteMatch = /^\/v2\/stocks\/([^/]+)\/quotes\/latest$/.exec(path);
+    if (method === "GET" && quoteMatch) {
+      const symbol = decodeURIComponent(quoteMatch[1]!);
+      const now = this.options.now();
+      const price = this.priceAt(symbol, now);
+      if (price === null) {
+        return json(404, { code: 40_410_000, message: "quote not found" });
+      }
+      const half = this.options.halfSpread ?? 0;
+      return json(200, {
+        symbol,
+        quote: { t: new Date(now).toISOString(), bp: price - half, ap: price + half, bs: 100, as: 100 },
+      });
+    }
     const barsMatch = /^\/v2\/stocks\/([^/]+)\/bars$/.exec(path);
     if (method === "GET" && barsMatch) {
       return this.bars(decodeURIComponent(barsMatch[1]!), url.searchParams);

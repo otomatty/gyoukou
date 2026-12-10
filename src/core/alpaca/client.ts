@@ -268,9 +268,27 @@ export class AlpacaClient {
     }
   }
 
-  private async getOrNull<T>(url: string): Promise<T | null> {
+  /** 最新の気配(買い気配・売り気配)を取る。取れない・読めないときは null。 */
+  async getLatestQuote(
+    symbol: string,
+    feed: AlpacaFeed,
+  ): Promise<{ bid: number; ask: number; ts: string } | null> {
+    const response = await this.getOrNull<{
+      quote?: { t?: unknown; bp?: unknown; ap?: unknown } | null;
+    }>(`${this.dataUrl}/v2/stocks/${encodeURIComponent(symbol)}/quotes/latest?feed=${feed}`, {
+      // 気配は測るためだけなので、発注を遅らせないよう再試行しない。
+      maxAttempts: 1,
+    });
+    const quote = response?.quote;
+    if (!quote || !isNumber(quote.bp) || !isNumber(quote.ap)) {
+      return null;
+    }
+    return { bid: quote.bp, ask: quote.ap, ts: typeof quote.t === "string" ? quote.t : "" };
+  }
+
+  private async getOrNull<T>(url: string, options?: { maxAttempts?: number }): Promise<T | null> {
     try {
-      return await this.get<T>(url);
+      return await this.get<T>(url, options);
     } catch (error) {
       if (error instanceof AlpacaError && error.status === 404) {
         return null;
@@ -279,10 +297,11 @@ export class AlpacaClient {
     }
   }
 
-  private async get<T>(url: string): Promise<T> {
+  private async get<T>(url: string, options?: { maxAttempts?: number }): Promise<T> {
+    const maxAttempts = options?.maxAttempts ?? this.maxAttempts;
     let lastStatus: number | undefined;
     let lastMessage = "";
-    for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       let response: Response | null = null;
       try {
         response = await this.fetchImpl(url, {
@@ -316,11 +335,11 @@ export class AlpacaClient {
             code,
           );
         }
-        if (attempt < this.maxAttempts) {
+        if (attempt < maxAttempts) {
           await this.sleep(retryDelayMs(response.headers.get("retry-after"), attempt));
           continue;
         }
-      } else if (attempt < this.maxAttempts) {
+      } else if (attempt < maxAttempts) {
         await this.sleep(retryDelayMs(null, attempt));
       }
     }
