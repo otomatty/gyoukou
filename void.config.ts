@@ -7,6 +7,11 @@ export default defineConfig({
   worker: {
     compatibility_date: "2026-03-24",
   },
+  cloudflare: {
+    // いまの Worker の公開の設定(deploy でこれを保つ)。変えるときはここを直す。
+    workers_dev: true,
+    preview_urls: true,
+  },
   head: {
     title: "暁光",
     htmlAttrs: { lang: "ja" },
