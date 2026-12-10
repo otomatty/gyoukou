@@ -57,6 +57,8 @@ export interface Broker {
   cancel(clientOrderId: string): Promise<void>;
   /** 証券会社が持っている建玉(符号付きの株数)。 */
   position(symbol: string): Promise<number>;
+  /** 発注の直前の基準の価格(気配の仲値)。取れなければ null。スリッページの基準に使う。 */
+  referencePrice?(symbol: string): Promise<number | null>;
   /** 照合が必要な証券会社か。シミュレーションでは false。 */
   readonly reconcilable: boolean;
 }

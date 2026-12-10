@@ -261,6 +261,7 @@ export class TraderRuntime {
         broker = new AlpacaBroker(this.client, {
           sleep: this.sleep,
           settlePolls: this.config.mode === "demo" ? 1 : 3,
+          quoteFeed: this.config.liveFeed,
         });
       } else {
         sim = new SimBroker(this.config.shadowCost);

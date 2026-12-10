@@ -71,8 +71,10 @@ export interface OpenOrder {
   filledQty: number;
   avgFillPrice: number | null;
   commission: number;
-  /** スリッページを測る基準の価格。発注の次の足の始値。 */
+  /** スリッページを測る基準の価格。発注直前の気配の仲値、取れなければ次の足の始値か直前の終値(refSource を見る)。 */
   refPrice: number | null;
+  /** refPrice の出どころ。quote は発注直前の気配の仲値。古い状態には無いので、読むときは ?? null で扱う。 */
+  refSource: "quote" | "bar_open" | "last_close" | null;
   /** 証券会社が受け付けたか分からない。 */
   uncertain: boolean;
   ageBars: number;
@@ -248,6 +250,7 @@ export class TradingEngine {
     this.broker.onBar?.(bar);
     if (state.openOrder && state.openOrder.refPrice === null) {
       state.openOrder.refPrice = bar.open;
+      state.openOrder.refSource = "bar_open";
     }
     await this.syncOrders(bar.ts);
     state.lastClose = bar.close;
@@ -478,6 +481,16 @@ export class TradingEngine {
     const prefix = this.config.orderPrefix ?? this.config.bookId;
     const clientOrderId = `${prefix}-${state.day}-${++state.orderSeq}`;
     state.nOrders++;
+    // 発注の直前の気配の仲値を基準にする。取れなければ今までどおりの決め方。
+    let quotePrice: number | null = null;
+    if (this.broker.referencePrice) {
+      try {
+        quotePrice = await this.broker.referencePrice(this.config.symbol);
+      } catch {
+        quotePrice = null;
+      }
+    }
+    const hasQuote = quotePrice !== null && Number.isFinite(quotePrice);
     state.openOrder = {
       clientOrderId,
       qty,
@@ -487,7 +500,8 @@ export class TradingEngine {
       filledQty: 0,
       avgFillPrice: null,
       commission: 0,
-      refPrice: immediate ? state.lastClose : null,
+      refPrice: hasQuote ? quotePrice : immediate ? state.lastClose : null,
+      refSource: hasQuote ? "quote" : immediate ? "last_close" : null,
       uncertain: false,
       ageBars: 0,
     };
@@ -593,6 +607,7 @@ export class TradingEngine {
         commission: result.commission - open.commission,
         reason: open.reason,
         refPrice: open.refPrice ?? state.lastClose,
+        refSource: open.refPrice === null ? "last_close" : (open.refSource ?? null),
       });
       open.filledQty = result.filledQty;
       open.avgFillPrice = result.avgFillPrice;
@@ -622,6 +637,7 @@ export class TradingEngine {
     commission: number;
     reason: string;
     refPrice: number | null;
+    refSource: OpenOrder["refSource"];
   }): void {
     const state = this.state;
     state.cash -= fill.qty * fill.price + fill.commission;
@@ -639,6 +655,7 @@ export class TradingEngine {
       commission: fill.commission,
       reason: fill.reason,
       refPrice: fill.refPrice,
+      refSource: fill.refSource,
       slippagePerShare: slippage,
     });
 

@@ -5,7 +5,7 @@
  * 発注のあと少しだけ待って約定を確かめる(成行注文は取引時間中ならすぐ約定する)。
  */
 
-import type { AlpacaClient, AlpacaOrder } from "../alpaca/client";
+import type { AlpacaClient, AlpacaFeed, AlpacaOrder } from "../alpaca/client";
 import { AlpacaError } from "../alpaca/client";
 import type { Broker, OrderRequest, OrderState, OrderStatus } from "./types";
 
@@ -42,7 +42,12 @@ export interface AlpacaBrokerOptions {
   settlePolls?: number;
   settleDelayMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** 指定すると、発注の直前にこの種類の気配を取って、スリッページの基準にする。未指定なら取らない。 */
+  quoteFeed?: AlpacaFeed;
 }
+
+/** 気配の幅が仲値のこの割合を超えたら、基準にしない。 */
+const MAX_QUOTE_SPREAD_RATIO = 0.01;
 
 export class AlpacaBroker implements Broker {
   readonly kind = "alpaca";
@@ -51,11 +56,13 @@ export class AlpacaBroker implements Broker {
   private readonly settleDelayMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly brokerIds = new Map<string, string>();
+  private readonly quoteFeed: AlpacaFeed | undefined;
 
   constructor(
     private readonly client: AlpacaClient,
     options: AlpacaBrokerOptions = {},
   ) {
+    this.quoteFeed = options.quoteFeed;
     this.settlePolls = options.settlePolls ?? 3;
     this.settleDelayMs = options.settleDelayMs ?? 400;
     this.sleep =
@@ -64,6 +71,29 @@ export class AlpacaBroker implements Broker {
         new Promise((resolve) => {
           setTimeout(resolve, ms);
         }));
+  }
+
+  async referencePrice(symbol: string): Promise<number | null> {
+    if (this.quoteFeed === undefined) {
+      return null;
+    }
+    try {
+      const quote = await this.client.getLatestQuote(symbol, this.quoteFeed);
+      if (!quote) {
+        return null;
+      }
+      const { bid, ask } = quote;
+      if (!(bid > 0) || !(ask > 0) || ask < bid) {
+        return null;
+      }
+      const mid = (bid + ask) / 2;
+      if ((ask - bid) / mid > MAX_QUOTE_SPREAD_RATIO) {
+        return null;
+      }
+      return mid;
+    } catch {
+      return null;
+    }
   }
 
   async submit(order: OrderRequest): Promise<OrderState> {

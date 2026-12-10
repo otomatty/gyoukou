@@ -383,7 +383,10 @@ describe("リスクの制御", () => {
 });
 
 describe("Alpaca(モック)につないだエンジン", () => {
-  function setup(script: Record<number, number>, options: { fillDelayMs?: number } = {}) {
+  function setup(
+    script: Record<number, number>,
+    options: { fillDelayMs?: number; quoteFeed?: "iex" } = {},
+  ) {
     let now = 0;
     const source = barSourceOf(session);
     const mock = new MockAlpaca({
@@ -411,7 +414,11 @@ describe("Alpaca(モック)につないだエンジン", () => {
       },
       {
         strategy: new ScriptStrategy(script),
-        broker: new AlpacaBroker(client, { sleep: async () => {}, settlePolls: 1 }),
+        broker: new AlpacaBroker(client, {
+          sleep: async () => {},
+          settlePolls: 1,
+          quoteFeed: options.quoteFeed,
+        }),
         risk: new RiskManager({ ...DISABLED_RISK_LIMITS, maxConsecutiveErrors: 3 }),
         journal,
       },
@@ -462,6 +469,45 @@ describe("Alpaca(モック)につないだエンジン", () => {
       (fill.fields.price as number) - day[2]!.open,
       10,
     );
+  });
+
+  it("気配を取る設定なら、発注直前の仲値を基準にして、スリッページは気配の幅の半分になる", async () => {
+    const { mock, journal, run } = setup({ 1: 1, 10: -1 }, { quoteFeed: "iex" });
+    await run(day, 0, 12);
+    const fills = journal.records.filter((r) => r.kind === "fill");
+    // 買い(新規)・売り(決済)・売り(新規)。
+    expect(fills.length).toBe(3);
+    for (const fill of fills) {
+      expect(fill.fields.refSource).toBe("quote");
+      expect(fill.fields.slippagePerShare as number).toBeCloseTo(0.01, 10);
+      const price = fill.fields.price as number;
+      const qty = fill.fields.qty as number;
+      expect(fill.fields.refPrice as number).toBeCloseTo(price - Math.sign(qty) * 0.01, 10);
+    }
+    expect(fills.some((f) => (f.fields.qty as number) > 0)).toBe(true);
+    expect(fills.some((f) => (f.fields.qty as number) < 0)).toBe(true);
+    const quoteRequests = mock.requests.filter((r) => r.path.endsWith("/quotes/latest"));
+    expect(quoteRequests.length).toBe(3);
+  });
+
+  it("気配が取れなくても発注は通り、基準は今までの決め方になる", async () => {
+    const { mock, engine, journal, run } = setup({ 1: 1 }, { quoteFeed: "iex" });
+    mock.failNext((method, path) => method === "GET" && path.endsWith("/quotes/latest"), 500, 10);
+    await run(day, 0, 4);
+    expect(engine.state.position).toBe(engine.state.shares);
+    expect(mock.positionOf("SPY")).toBe(engine.state.shares);
+    const fill = journal.records.find((r) => r.kind === "fill")!;
+    expect(fill.fields.refSource).not.toBe("quote");
+    expect(fill.fields.refSource).toBe("last_close");
+    expect(fill.fields.refPrice).toBe(day[1]!.close);
+  });
+
+  it("気配を取る設定がなければ、気配のリクエストを出さない", async () => {
+    const { mock, journal, run } = setup({ 1: 1 });
+    await run(day, 0, 4);
+    expect(mock.requests.some((r) => r.path.includes("/quotes/"))).toBe(false);
+    const fill = journal.records.find((r) => r.kind === "fill")!;
+    expect(fill.fields.refSource).toBe("last_close");
   });
 
   it("反転は決済と新規建ての2つの注文に分ける", async () => {
@@ -543,6 +589,63 @@ describe("Alpaca(モック)につないだエンジン", () => {
     await engine.finishDay(afterBar(day[389]!));
     expect(journal.records.some((r) => r.fields.type === "unflat_at_close")).toBe(true);
     expect(engine.risk.state.stopped).toBe(true);
+  });
+
+  it("不正な気配(逆転・0・幅が広い)は基準にしない", async () => {
+    const quotes = [
+      { bp: 100.2, ap: 100.1 },
+      { bp: 0, ap: 100 },
+      { bp: 100, ap: 0 },
+      { bp: 100, ap: 102 },
+      { bp: 100, ap: 100.5 },
+    ];
+    let i = 0;
+    const fetchStub = async () =>
+      new Response(
+        JSON.stringify({ symbol: "SPY", quote: { t: "2026-01-02T15:00:00Z", ...quotes[i++]! } }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    const client = new AlpacaClient({ keyId: "key", secretKey: "s", fetch: fetchStub });
+    const broker = new AlpacaBroker(client, { quoteFeed: "iex" });
+    expect(await broker.referencePrice("SPY")).toBeNull();
+    expect(await broker.referencePrice("SPY")).toBeNull();
+    expect(await broker.referencePrice("SPY")).toBeNull();
+    expect(await broker.referencePrice("SPY")).toBeNull();
+    expect(await broker.referencePrice("SPY")).toBeCloseTo(100.25, 10);
+    // quote がない・404 は null。
+    const empty = new AlpacaClient({
+      fetch: async () => new Response("{}", { status: 200 }),
+    });
+    expect(await empty.getLatestQuote("SPY", "iex")).toBeNull();
+    const notFound = new AlpacaClient({
+      fetch: async () => new Response("{}", { status: 404 }),
+    });
+    expect(await notFound.getLatestQuote("SPY", "iex")).toBeNull();
+  });
+
+  it("気配の取得が 429・500 でも再試行せず、待たずに null を返す", async () => {
+    for (const [status, headers] of [
+      [429, { "retry-after": "30" }],
+      [500, {}],
+    ] as const) {
+      let fetchCalls = 0;
+      let sleepCalls = 0;
+      const client = new AlpacaClient({
+        keyId: "key",
+        secretKey: "s",
+        fetch: async () => {
+          fetchCalls++;
+          return new Response("{}", { status, headers });
+        },
+        sleep: async () => {
+          sleepCalls++;
+        },
+      });
+      const broker = new AlpacaBroker(client, { quoteFeed: "iex" });
+      expect(await broker.referencePrice("SPY")).toBeNull();
+      expect(fetchCalls).toBe(1);
+      expect(sleepCalls).toBe(0);
+    }
   });
 
   it("同じ注文番号は二重に受け付けられず、前の注文が返る", async () => {
