@@ -262,6 +262,8 @@ export class TraderRuntime {
           sleep: this.sleep,
           settlePolls: this.config.mode === "demo" ? 1 : 3,
           quoteFeed: this.config.liveFeed,
+          // demo は模擬の時刻で動くので、気配の古さもその時刻で測る。
+          now: () => (this.config.mode === "demo" ? this.now : Date.now()),
         });
       } else {
         sim = new SimBroker(this.config.shadowCost);

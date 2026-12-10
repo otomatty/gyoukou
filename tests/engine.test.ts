@@ -418,6 +418,7 @@ describe("Alpaca(モック)につないだエンジン", () => {
           sleep: async () => {},
           settlePolls: 1,
           quoteFeed: options.quoteFeed,
+          now: () => now,
         }),
         risk: new RiskManager({ ...DISABLED_RISK_LIMITS, maxConsecutiveErrors: 3 }),
         journal,
@@ -606,7 +607,10 @@ describe("Alpaca(モック)につないだエンジン", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     const client = new AlpacaClient({ keyId: "key", secretKey: "s", fetch: fetchStub });
-    const broker = new AlpacaBroker(client, { quoteFeed: "iex" });
+    const broker = new AlpacaBroker(client, {
+      quoteFeed: "iex",
+      now: () => Date.parse("2026-01-02T15:00:00Z"),
+    });
     expect(await broker.referencePrice("SPY")).toBeNull();
     expect(await broker.referencePrice("SPY")).toBeNull();
     expect(await broker.referencePrice("SPY")).toBeNull();
@@ -621,6 +625,34 @@ describe("Alpaca(モック)につないだエンジン", () => {
       fetch: async () => new Response("{}", { status: 404 }),
     });
     expect(await notFound.getLatestQuote("SPY", "iex")).toBeNull();
+  });
+
+  it("気配の時刻が古すぎる・欠けている・読めない・先すぎるときは基準にしない", async () => {
+    const base = Date.parse("2026-01-02T15:00:00Z");
+    const iso = (offsetMs: number) => new Date(base + offsetMs).toISOString();
+    const cases: Array<{ t: unknown; expected: number | null }> = [
+      { t: iso(-9_000), expected: 100.25 },
+      { t: iso(-11_000), expected: null },
+      { t: undefined, expected: null },
+      { t: "読めない時刻", expected: null },
+      { t: iso(4_000), expected: 100.25 },
+      { t: iso(6_000), expected: null },
+    ];
+    for (const { t, expected } of cases) {
+      const fetchStub = async () =>
+        new Response(JSON.stringify({ symbol: "SPY", quote: { t, bp: 100, ap: 100.5 } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      const client = new AlpacaClient({ keyId: "key", secretKey: "s", fetch: fetchStub });
+      const broker = new AlpacaBroker(client, { quoteFeed: "iex", now: () => base });
+      const price = await broker.referencePrice("SPY");
+      if (expected === null) {
+        expect(price).toBeNull();
+      } else {
+        expect(price).toBeCloseTo(expected, 10);
+      }
+    }
   });
 
   it("気配の取得が 429・500 でも再試行せず、待たずに null を返す", async () => {
