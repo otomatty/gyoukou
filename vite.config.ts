@@ -1,4 +1,5 @@
 import cloudflare from "@cloudflare/oxlint-config/vite-plus";
+import tailwindcss from "@tailwindcss/vite";
 import { voidReact } from "@void/react/plugin";
 import { defineConfig } from "vite-plus";
 import { voidPlugin } from "void";
@@ -43,5 +44,5 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
   },
-  plugins: [voidPlugin(), voidReact({ react: { compiler: true } })],
+  plugins: [voidPlugin(), voidReact({ react: { compiler: true } }), tailwindcss()],
 });

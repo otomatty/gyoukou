@@ -16,13 +16,27 @@ interface PowerReport {
   rows: Array<PowerRow>;
 }
 
-export const loader = defineHandler(async () => {
-  const [research] = await db
-    .select()
+export const loader = defineHandler(async (c) => {
+  const reportList = await db
+    .select({
+      id: reports.id,
+      symbol: reports.symbol,
+      createdAt: reports.createdAt,
+      verdict: reports.verdict,
+    })
     .from(reports)
     .where(eq(reports.kind, "research"))
-    .orderBy(desc(reports.id))
-    .limit(1);
+    .orderBy(desc(reports.createdAt), desc(reports.id))
+    .limit(10);
+  const requested = c.req.query("report");
+  const selected = reportList.find(({ id }) => String(id) === requested) ?? reportList[0];
+  const [research] = selected
+    ? await db
+        .select({ body: reports.body })
+        .from(reports)
+        .where(and(eq(reports.kind, "research"), eq(reports.id, selected.id)))
+        .limit(1)
+    : [];
   const powerRows = await db
     .select()
     .from(reports)
@@ -38,9 +52,11 @@ export const loader = defineHandler(async () => {
     }
   }
   return {
-    research: research
-      ? { createdAt: research.createdAt, report: JSON.parse(research.body) as ResearchReport }
-      : null,
+    reportList,
+    research:
+      selected && research
+        ? { ...selected, report: JSON.parse(research.body) as ResearchReport }
+        : null,
     power,
   };
 });
