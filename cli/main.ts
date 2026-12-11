@@ -137,7 +137,7 @@ async function validateCommand(values: Record<string, unknown>): Promise<void> {
   if (finalCheck) {
     const decision = judgeFinalCheck(report.metrics.outOfSample);
     console.log(
-      `${decision.version}(最後の確認): ${decision.passed ? "合格" : "不合格"}(取っておく期間のシャープ ${num(decision.sharpe)})`,
+      `${decision.version}(最後の確認): ${decision.passed ? "合格" : "不合格"}(取っておく期間のシャープ ${String(decision.sharpe)})`,
     );
     console.log(
       `取っておく期間の足は ${dayKeyToIso(finalCheck.firstDay)}〜${dayKeyToIso(finalCheck.lastDay)} です。結果と実施日、期間を docs/research-ledger.md に記録してください。`,

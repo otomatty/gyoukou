@@ -52,7 +52,7 @@
 
 3. gate-v2 と robustness-v1 で判定する。結果を見てから基準を緩めない。
 4. 結果を台帳に書き足す。不合格や取り下げも残す。
-5. gate-v2 と robustness-v1 に合格した候補だけ、`pnpm cli validate --final-check` で最後の確認を1回だけ行い、結果を台帳に書く。
+5. gate-v2 と robustness-v1 に合格した候補だけ、`pnpm cli validate --bars <候補を検証した足のファイル> --final-check` で最後の確認を1回だけ行い、結果を台帳に書く。`--long-only` や `--no-vwap` など、戦略や初期資金のオプションも候補を検証したときと同じ指定にする。検証の開始日は `--final-check` で決まる。
 
 ## 6. 運用の版と候補の版を入れ替える手順
 
