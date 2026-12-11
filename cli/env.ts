@@ -1,6 +1,42 @@
 import { readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
+
+function findCheckoutEnv(gitFile: string): string | undefined {
+  try {
+    const gitdirPath = /^gitdir: ([^\r\n\0]+)$/.exec(readFileSync(gitFile, "utf8").trim())?.[1];
+    if (!gitdirPath?.trim()) {
+      return;
+    }
+    const gitdir = resolve(dirname(gitFile), gitdirPath);
+    if (!statSync(gitdir, { throwIfNoEntry: false })?.isDirectory()) {
+      return;
+    }
+
+    const commondirFile = join(gitdir, "commondir");
+    const worktrees = dirname(gitdir);
+    let common: string;
+    if (statSync(commondirFile, { throwIfNoEntry: false })) {
+      const path = readFileSync(commondirFile, "utf8").trim();
+      if (!path || /[\r\n\0]/.test(path)) {
+        return;
+      }
+      common = resolve(gitdir, path);
+    } else {
+      if (basename(worktrees) !== "worktrees") {
+        return;
+      }
+      common = dirname(worktrees);
+    }
+    if (!statSync(common, { throwIfNoEntry: false })?.isDirectory()) {
+      return;
+    }
+    const env = join(dirname(common), ".env");
+    return statSync(env, { throwIfNoEntry: false })?.isFile() ? env : undefined;
+  } catch {
+    return;
+  }
+}
 
 export function findEnvFiles(start: string): Array<string> {
   const paths: Array<string> = [];
@@ -10,7 +46,16 @@ export function findEnvFiles(start: string): Array<string> {
     if (statSync(path, { throwIfNoEntry: false })?.isFile()) {
       paths.push(path);
     }
-    if (statSync(join(directory, ".git"), { throwIfNoEntry: false })?.isDirectory()) {
+    const gitFile = join(directory, ".git");
+    const git = statSync(gitFile, { throwIfNoEntry: false });
+    if (git?.isDirectory()) {
+      return paths;
+    }
+    if (git?.isFile()) {
+      const checkoutEnv = findCheckoutEnv(gitFile);
+      if (checkoutEnv && !paths.includes(checkoutEnv)) {
+        paths.push(checkoutEnv);
+      }
       return paths;
     }
     const parent = dirname(directory);

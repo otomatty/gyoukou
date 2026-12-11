@@ -146,7 +146,7 @@ export interface ResearchReport {
   costs: Array<{ label: string; cost: CostModel; oos: Metrics }>;
   risk: { next60Days: DrawdownRisk; next250Days: DrawdownRisk };
   alternatives: Array<AlternativeRow>;
-  comparisons?: Array<{ id: string; label: string; correlation: number; days: number }>;
+  comparisons?: Array<{ id: string; label: string; correlation: number | null; days: number }>;
   equityCurve: Array<{ date: string; equity: number }>;
   scorecard: Scorecard;
 }
@@ -215,7 +215,7 @@ function compareMomentum(
   return {
     id: "h-001-long",
     label: "H-001 日中モメンタム(買いだけ)との日次の相関",
-    correlation: denominator > 0 ? cross / denominator : 0,
+    correlation: denominator > 0 ? cross / denominator : null,
     days: orbReturns.length,
   };
 }

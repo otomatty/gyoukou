@@ -167,6 +167,21 @@ describe("寄り付きのレンジブレイク", () => {
 });
 
 describe("戦略を選べる検証と研究", () => {
+  it("価格が一定でリターンにばらつきがない足では相関を計算できない", async () => {
+    const bars = makeBars({ days: 65, seed: 42, volPerMin: 0 });
+    const oosStart = toSessionSeries(bars).days[5]!.day;
+    const report = await runResearch(bars, {
+      strategy: "opening-range-breakout",
+      params: DEFAULT_PARAMS,
+      cost: PAPER_COST,
+      oosStart,
+      bootstrapSamples: 50,
+      shuffleSamples: 20,
+    });
+
+    expect(report.comparisons?.[0]?.correlation).toBeNull();
+  });
+
   it("H-003 の24通りを試し、共通の検証日で H-001 買いだけとの相関を出す", async () => {
     const bars = makeBars({ days: 70, seed: 42 });
     const session = toSessionSeries(bars);

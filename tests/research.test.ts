@@ -22,6 +22,7 @@ import {
 import { walkForward } from "../src/core/research/walkforward";
 import { Rng } from "../src/core/rng";
 import { DEFAULT_PARAMS } from "../src/core/strategy/intraday-momentum";
+import { DEFAULT_PARAMS as ORB_PARAMS } from "../src/core/strategy/opening-range-breakout";
 import { makeBars } from "../src/core/synthetic";
 
 function normalReturns(n: number, mean: number, std: number, seed: number): Float64Array {
@@ -240,5 +241,14 @@ describe("研究の全体", () => {
     expect(result.sharpe.min).toBeLessThanOrEqual(result.sharpe.max);
     await expect(runNullcheck(0, 10, 5)).rejects.toThrow();
     await expect(runNullcheck(1, 10, 11)).rejects.toThrow();
+  }, 60_000);
+
+  it("寄り付きのレンジブレイクの点検は日中モメンタムと異なる結果を返す", async () => {
+    const momentum = await runNullcheck(2, 120, 60);
+    const orb = await runNullcheck(2, 120, 60, ORB_PARAMS, PAPER_COST, "opening-range-breakout");
+
+    expect(orb.nSeeds).toBe(2);
+    expect(orb.sharpe.mean).not.toBeCloseTo(momentum.sharpe.mean);
+    expect(orb.zeroCostSharpeMean).not.toBeCloseTo(momentum.zeroCostSharpeMean);
   }, 60_000);
 });

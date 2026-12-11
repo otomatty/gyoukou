@@ -9,8 +9,8 @@
 import { toSessionSeries } from "../bars";
 import { PAPER_COST, ZERO_COST } from "../cost";
 import type { CostModel } from "../cost";
+import type { StrategyName, StrategyParams } from "../strategy/family";
 import { DEFAULT_PARAMS } from "../strategy/intraday-momentum";
-import type { IntradayMomentumParams } from "../strategy/intraday-momentum";
 import { makeBars } from "../synthetic";
 import type { SyntheticOptions } from "../synthetic";
 import { runValidation } from "../validation";
@@ -28,8 +28,9 @@ export async function runNullcheck(
   seeds: number,
   days: number,
   oosDays: number,
-  params: IntradayMomentumParams = DEFAULT_PARAMS,
+  params: StrategyParams = DEFAULT_PARAMS,
   cost: CostModel = PAPER_COST,
+  strategy?: StrategyName,
 ): Promise<NullcheckResult> {
   if (!Number.isInteger(seeds) || seeds < 1) {
     throw new Error("seeds は1以上を指定してください");
@@ -47,8 +48,8 @@ export async function runNullcheck(
     const bars = makeBars({ days, seed });
     const session = toSessionSeries(bars);
     const oosStart = session.days[session.days.length - oosDays]!.day;
-    const report = await runValidation(bars, params, cost, oosStart);
-    const free = await runValidation(bars, params, ZERO_COST, oosStart);
+    const report = await runValidation(bars, params, cost, oosStart, { strategy });
+    const free = await runValidation(bars, params, ZERO_COST, oosStart, { strategy });
     sharpes.push(report.metrics.outOfSample.sharpe);
     zeroCost.push(free.metrics.outOfSample.sharpe);
     if (report.gate.passed) {

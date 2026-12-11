@@ -516,7 +516,9 @@ function Research({ data, power }: { data: NonNullable<Props["research"]>; power
           </p>
           {report.comparisons?.map((comparison) => (
             <p className={NOTE} key={comparison.id}>
-              {comparison.label} {num(comparison.correlation, 3)}({comparison.days} 日)
+              {comparison.label}{" "}
+              {comparison.correlation === null ? "計算できない" : num(comparison.correlation, 3)}(
+              {comparison.days} 日)
             </p>
           ))}
         </Detail>

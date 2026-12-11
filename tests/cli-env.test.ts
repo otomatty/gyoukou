@@ -16,6 +16,9 @@ describe("CLI の .env 読み込み", () => {
     worktree = join(checkout, "worktree");
     nested = join(worktree, "nested");
     mkdirSync(nested, { recursive: true });
+    const gitdir = join(checkout, ".git", "worktrees", "test");
+    mkdirSync(gitdir, { recursive: true });
+    writeFileSync(join(gitdir, "commondir"), "../..\n");
     writeFileSync(join(worktree, ".git"), "gitdir: ../.git/worktrees/test\n");
   });
 
@@ -27,7 +30,6 @@ describe("CLI の .env 読み込み", () => {
   it("近い順に .env を見つけ、元のチェックアウトで探索を止める", () => {
     const worktreeEnv = join(worktree, ".env");
     const checkoutEnv = join(checkout, ".env");
-    mkdirSync(join(checkout, ".git"));
     mkdirSync(join(nested, ".env"));
     writeFileSync(worktreeEnv, "");
     writeFileSync(checkoutEnv, "");
@@ -36,16 +38,52 @@ describe("CLI の .env 読み込み", () => {
     expect(findEnvFiles(nested)).toEqual([worktreeEnv, checkoutEnv]);
   });
 
-  it(".git フォルダーがなければ最も近い .env だけを返す", () => {
-    const worktreeEnv = join(worktree, ".env");
-    writeFileSync(worktreeEnv, "");
-    writeFileSync(join(checkout, ".env"), "");
+  it.each([true, false])("外にある作業ツリーから元の .env を見つける(commondir あり: %s)", (hasCommonDir) => {
+    const repo = join(temporary, "repo");
+    const wt = join(temporary, "wt");
+    const sub = join(wt, "sub");
+    const gitdir = join(repo, ".git", "worktrees", "wt");
+    mkdirSync(gitdir, { recursive: true });
+    if (hasCommonDir) {
+      writeFileSync(join(gitdir, "commondir"), "../..\n");
+    }
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(wt, ".git"), `gitdir: ${gitdir}\n`);
+    writeFileSync(join(wt, ".env"), "");
+    writeFileSync(join(repo, ".env"), "");
 
-    expect(findEnvFiles(nested)).toEqual([worktreeEnv]);
+    expect(findEnvFiles(sub)).toEqual([join(wt, ".env"), join(repo, ".env")]);
+  });
+
+  it.each(["gitdir: ../.git/worktrees/missing\n", "壊れた記入\n"])(
+    "作業ツリーの gitdir が壊れていれば、そこまでの .env を返す(%j)",
+    (gitFile) => {
+      const worktreeEnv = join(worktree, ".env");
+      writeFileSync(join(worktree, ".git"), gitFile);
+      writeFileSync(worktreeEnv, "");
+      writeFileSync(join(checkout, ".env"), "");
+
+      expect(findEnvFiles(nested)).toEqual([worktreeEnv]);
+    },
+  );
+
+  it(".git が見つからなければ最も近い .env だけを返す", () => {
+    const outside = join(temporary, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, ".env"), "");
+    writeFileSync(join(temporary, ".env"), "");
+
+    expect(findEnvFiles(outside)).toEqual([join(outside, ".env")]);
+  });
+
+  it("元のチェックアウトから探すと .git フォルダーで止まる", () => {
+    writeFileSync(join(checkout, ".env"), "");
+    writeFileSync(join(temporary, ".env"), "");
+
+    expect(findEnvFiles(checkout)).toEqual([join(checkout, ".env")]);
   });
 
   it(".env が見つからなければ空の配列を返す", () => {
-    mkdirSync(join(checkout, ".git"));
 
     expect(findEnvFiles(nested)).toEqual([]);
     expect(loadEnvFiles(nested)).toEqual([]);
@@ -54,7 +92,6 @@ describe("CLI の .env 読み込み", () => {
   it("設定済みの値と近い .env の値を優先し、足りないキーを親から補う", () => {
     const worktreeEnv = join(worktree, ".env");
     const checkoutEnv = join(checkout, ".env");
-    mkdirSync(join(checkout, ".git"));
     writeFileSync(worktreeEnv, "GYOUKOU_TEST_SHARED=worktree\nGYOUKOU_TEST_EXISTING=worktree\n");
     writeFileSync(
       checkoutEnv,
