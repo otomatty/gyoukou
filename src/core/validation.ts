@@ -15,8 +15,8 @@ import { computeMetrics } from "./metrics";
 import type { Metrics } from "./metrics";
 import { computeTargets } from "./signals";
 import type { TargetSeries } from "./signals";
-import { IntradayMomentum } from "./strategy/intraday-momentum";
-import type { IntradayMomentumParams } from "./strategy/intraday-momentum";
+import { createStrategy } from "./strategy/family";
+import type { StrategyName, StrategyParams } from "./strategy/family";
 import { dayKeyToIso } from "./time";
 import type { DayKey } from "./time";
 
@@ -30,7 +30,7 @@ export interface ValidationReport {
     nDays: number;
     validation: BarsReport;
   };
-  strategy: { name: string; params: IntradayMomentumParams };
+  strategy: { name: string; params: StrategyParams };
   costModel: CostModel;
   oosStart: string;
   initialEquity: number;
@@ -54,6 +54,7 @@ export function backtestRange(
 }
 
 export interface ValidationOptions {
+  strategy?: StrategyName;
   initialEquity?: number;
   thresholds?: GateThresholds;
   backtest?: BacktestOptions;
@@ -61,7 +62,7 @@ export interface ValidationOptions {
 
 export async function runValidation(
   bars: BarSeries,
-  params: IntradayMomentumParams,
+  params: StrategyParams,
   cost: CostModel,
   oosStart: DayKey,
   options: ValidationOptions = {},
@@ -69,7 +70,7 @@ export async function runValidation(
   const initialEquity = options.initialEquity ?? 100_000;
   const thresholds = options.thresholds ?? DEFAULT_GATE_THRESHOLDS;
   const session = toSessionSeries(bars);
-  const strategy = new IntradayMomentum(params);
+  const strategy = createStrategy(params, options.strategy);
   const targets = computeTargets(session, strategy);
   const backtestOptions = { ...options.backtest, initialEquity };
   const before = session.days.filter((d) => d.day < oosStart);

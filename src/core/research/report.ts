@@ -6,16 +6,19 @@
  */
 
 import { datasetHash, toSessionSeries } from "../bars";
-import type { BarSeries } from "../bars";
+import type { DailyRow } from "../backtest";
+import type { BarSeries, SessionSeries } from "../bars";
 import { ALPACA_COST, IBKR_FIXED_COST, PAPER_COST, scaleCost } from "../cost";
 import type { CostModel } from "../cost";
 import { evaluateGate } from "../gate";
 import type { GateDecision } from "../gate";
-import { computeMetrics, sampleStd, sharpeOf } from "../metrics";
+import { computeMetrics, mean, sampleStd, sharpeOf } from "../metrics";
 import type { Metrics } from "../metrics";
 import { computeTargets } from "../signals";
-import { IntradayMomentum } from "../strategy/intraday-momentum";
+import { MOMENTUM_FAMILY, ORB_FAMILY } from "../strategy/family";
+import type { GridAxes, OpeningRangeAxes, StrategyFamily, StrategyParams } from "../strategy/family";
 import type { IntradayMomentumParams } from "../strategy/intraday-momentum";
+import type { OpeningRangeBreakoutParams } from "../strategy/opening-range-breakout";
 import { dayKeyToIso } from "../time";
 import type { DayKey } from "../time";
 import { backtestRange } from "../validation";
@@ -24,8 +27,7 @@ import type { BootstrapResult, DrawdownRisk } from "./bootstrap";
 import { bySide, byYear, concentration } from "./breakdown";
 import type { Concentration, SideRow, YearRow } from "./breakdown";
 import { volTargetExposure } from "./exposure";
-import { DEFAULT_AXES, buildReturnsMatrix, paramGrid, variantId } from "./grid";
-import type { GridAxes } from "./grid";
+import { buildReturnsMatrix } from "./grid";
 import { probabilityOfOverfitting } from "./pbo";
 import type { PboResult } from "./pbo";
 import { shuffleTest } from "./shuffle";
@@ -37,19 +39,20 @@ import type { WalkForwardFold } from "./walkforward";
 export const RESEARCH_VERSION = "research-v1";
 export const SCORECARD_VERSION = "robustness-v1";
 
-export interface ResearchConfig {
+export type ResearchConfig = {
   symbol?: string;
-  params: IntradayMomentumParams;
   cost: CostModel;
   /** この日から検証期間。 */
   oosStart: DayKey;
-  axes?: GridAxes;
   bootstrapSamples?: number;
   shuffleSamples?: number;
   walkForwardTrainDays?: number;
   walkForwardTestDays?: number;
   seed?: number;
-}
+} & (
+  | { strategy?: typeof MOMENTUM_FAMILY.name; params: IntradayMomentumParams; axes?: GridAxes }
+  | { strategy: typeof ORB_FAMILY.name; params: OpeningRangeBreakoutParams; axes?: never }
+);
 
 export interface ScoreCheck {
   id: string;
@@ -81,7 +84,7 @@ export interface Scorecard {
 
 export interface GridRow {
   id: string;
-  params: IntradayMomentumParams;
+  params: StrategyParams;
   isSharpe: number;
   oosSharpe: number;
   oosTStat: number;
@@ -100,10 +103,11 @@ export interface ResearchReport {
   symbol: string;
   dataset: { hash: string; startDate: string; endDate: string; nBars: number; nDays: number };
   config: {
-    params: IntradayMomentumParams;
+    strategy: string;
+    params: StrategyParams;
     cost: CostModel;
     oosStart: string;
-    axes: GridAxes;
+    axes: GridAxes | OpeningRangeAxes;
     seed: number;
   };
   base: {
@@ -142,6 +146,7 @@ export interface ResearchReport {
   costs: Array<{ label: string; cost: CostModel; oos: Metrics }>;
   risk: { next60Days: DrawdownRisk; next250Days: DrawdownRisk };
   alternatives: Array<AlternativeRow>;
+  comparisons?: Array<{ id: string; label: string; correlation: number; days: number }>;
   equityCurve: Array<{ date: string; equity: number }>;
   scorecard: Scorecard;
 }
@@ -160,24 +165,83 @@ function check(
   return { id, label, value, threshold, rule, group, passed };
 }
 
+function plan<P extends StrategyParams, A>(family: StrategyFamily<P, A>, params: P, axes: A) {
+  const flipped = family.flipShort(params);
+  return {
+    axes,
+    variants: family.grid(params, axes),
+    warmup: family.warmupDays(axes),
+    base: family.create(params),
+    flipped: family.create(flipped),
+    flippedId: family.variantId(flipped),
+    flippedLabel: flipped.allowShort ? "売りあり" : "買いだけ",
+  };
+}
+
+function compareMomentum(
+  session: SessionSeries,
+  cost: CostModel,
+  oosStart: DayKey,
+  oosDaily: Array<DailyRow>,
+): NonNullable<ResearchReport["comparisons"]>[number] {
+  const momentum = MOMENTUM_FAMILY.create({ ...MOMENTUM_FAMILY.defaultParams, allowShort: false });
+  const targets = computeTargets(session, momentum);
+  const comparison = backtestRange(session, targets, cost, oosStart, null);
+  const returnsByDay = new Map(
+    comparison.daily.filter((row) => row.tradable).map((row) => [row.day, row.ret]),
+  );
+  const orbReturns: Array<number> = [];
+  const momentumReturns: Array<number> = [];
+  for (const { day, ret } of oosDaily) {
+    const other = returnsByDay.get(day);
+    if (other !== undefined) {
+      orbReturns.push(ret);
+      momentumReturns.push(other);
+    }
+  }
+  const orbMean = mean(orbReturns);
+  const momentumMean = mean(momentumReturns);
+  let cross = 0;
+  let orbSquares = 0;
+  let momentumSquares = 0;
+  for (const [i, ret] of orbReturns.entries()) {
+    const a = ret - orbMean;
+    const b = momentumReturns[i]! - momentumMean;
+    cross += a * b;
+    orbSquares += a * a;
+    momentumSquares += b * b;
+  }
+  const denominator = Math.sqrt(orbSquares * momentumSquares);
+  return {
+    id: "h-001-long",
+    label: "H-001 日中モメンタム(買いだけ)との日次の相関",
+    correlation: denominator > 0 ? cross / denominator : 0,
+    days: orbReturns.length,
+  };
+}
+
 export async function runResearch(
   bars: BarSeries,
   config: ResearchConfig,
 ): Promise<ResearchReport> {
-  const axes = config.axes ?? DEFAULT_AXES;
   const seed = config.seed ?? 1;
   const session = toSessionSeries(bars);
   if (session.days.length < 60) {
     throw new Error("研究には60日以上の足が必要です");
   }
   const { params, cost, oosStart } = config;
+  const strategy = config.strategy ?? MOMENTUM_FAMILY.name;
+  const setup =
+    config.strategy === ORB_FAMILY.name
+      ? plan(ORB_FAMILY, config.params, ORB_FAMILY.axes)
+      : plan(MOMENTUM_FAMILY, config.params, config.axes ?? MOMENTUM_FAMILY.axes);
   const firstDay = session.days[0]!.day;
   const lastDay = session.days.at(-1)!.day;
   const before = session.days.filter((d) => d.day < oosStart);
   const isEnd = before.length ? before.at(-1)!.day : null;
 
-  // 基準の設定(論文の値)。
-  const targets = computeTargets(session, new IntradayMomentum(params));
+  // 基準の設定で売買を再生する。
+  const targets = computeTargets(session, setup.base);
   const isResult = backtestRange(session, targets, cost, null, isEnd);
   const oosResult = backtestRange(session, targets, cost, oosStart, null);
   const inSample =
@@ -194,10 +258,9 @@ export async function runResearch(
   const oosReturns = Float64Array.from(oosDaily, (row) => row.ret);
 
   // 格子。どの設定でも sigma が有効になる日から始める。
-  const variants = paramGrid(params, axes);
-  const warmup = Math.max(...axes.lookbackDays) + 5;
+  const { variants, warmup, axes } = setup;
   const gridStart = session.days[Math.min(warmup, session.days.length - 1)]!.day;
-  const matrix = buildReturnsMatrix(session, variants, cost, gridStart, null);
+  const matrix = buildReturnsMatrix(session, variants, cost, gridStart, null, {}, strategy);
   const oosIndex = matrix.days.findIndex((day) => day >= oosStart);
   const split = oosIndex < 0 ? matrix.days.length : oosIndex;
   const grid: Array<GridRow> = matrix.runs.map((run) => {
@@ -258,11 +321,10 @@ export async function runResearch(
 
   // 結果を見る前に決めた代わりの形。選ぶためではなく、並べて記録するために計算する。
   const alternatives: Array<AlternativeRow> = [];
-  const flipped = { ...params, allowShort: !params.allowShort };
-  const flippedTargets = computeTargets(session, new IntradayMomentum(flipped));
+  const flippedTargets = computeTargets(session, setup.flipped);
   alternatives.push({
-    id: variantId(flipped),
-    label: flipped.allowShort ? "売りあり" : "買いだけ",
+    id: setup.flippedId,
+    label: setup.flippedLabel,
     oos: computeMetrics(backtestRange(session, flippedTargets, cost, oosStart, null)),
   });
   for (const targetDailyVol of [0.0075, 0.01]) {
@@ -326,7 +388,7 @@ export async function runResearch(
     return { date: dayKeyToIso(row.day), equity };
   });
 
-  return {
+  const report: ResearchReport = {
     version: RESEARCH_VERSION,
     symbol: config.symbol ?? "SPY",
     dataset: {
@@ -336,7 +398,7 @@ export async function runResearch(
       nBars: bars.length,
       nDays: session.days.length,
     },
-    config: { params, cost, oosStart: dayKeyToIso(oosStart), axes, seed },
+    config: { strategy, params, cost, oosStart: dayKeyToIso(oosStart), axes, seed },
     base: { inSample, outOfSample, outOfSampleCostScaled, gate },
     significance: {
       psr: probabilisticSharpe(oosReturns),
@@ -374,4 +436,8 @@ export async function runResearch(
     equityCurve,
     scorecard,
   };
+  if (strategy === ORB_FAMILY.name) {
+    report.comparisons = [compareMomentum(session, cost, oosStart, oosDaily)];
+  }
+  return report;
 }

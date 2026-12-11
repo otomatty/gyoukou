@@ -104,7 +104,9 @@ pnpm cli paper    --bars data/SPY_1min.csv.gz --start 2021-01-04 --journal repor
 `research` と `paper` は、`--symbol` を省略すると足のファイル名の先頭(例: `QQQ_1min.csv.gz` の `QQQ`)から銘柄を決めます。
 ファイル名から決められないときは `--symbol` で指定します。両方の銘柄が食い違うときは、警告を出して `--symbol` の指定を使います。
 
-`--long-only`(または `--no-short`)で買いだけ、`--no-vwap` で VWAP の条件なしになります。
+`validate` と `research` に `--strategy orb` を付けると、寄り付きのレンジブレイクを台帳 H-003 の基準設定で検証できます。省略時は日中モメンタム(`--strategy momentum`)です。寄り付きのレンジブレイクの最後の確認には `validate --strategy orb --final-check` を使います。
+
+どちらの戦略も `--long-only`(または `--no-short`)で買いだけになります。日中モメンタムでは `--no-vwap` で VWAP の条件を外せます。
 
 ### 合否の基準(gate-v2)
 
