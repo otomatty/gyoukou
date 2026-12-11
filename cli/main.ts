@@ -6,8 +6,11 @@
  *   pnpm cli validate --bars data/SPY_1min.csv.gz --oos-start 2021-01-01
  *   pnpm cli validate --bars data/SPY_1min.csv.gz --final-check
  *   pnpm cli research --bars data/SPY_1min.csv.gz --oos-start 2021-01-01 --out reports/research.json
+ *   pnpm cli validate --strategy orb --bars data/SPY_1min.csv.gz --oos-start 2021-01-01
+ *   pnpm cli research --strategy orb --bars data/SPY_1min.csv.gz --oos-start 2021-01-01 --out reports/orb.json
  *   pnpm cli paper --bars data/SPY_1min.csv.gz --start 2021-01-04 --journal reports/paper.jsonl
  *   pnpm cli nullcheck --seeds 20 --days 500 --oos-days 300
+ *   pnpm cli nullcheck --strategy orb --seeds 20 --days 500 --oos-days 300
  *   pnpm cli power --seeds 20 --days 750 --oos-days 500 --out reports/power.json
  *   pnpm cli publish --report reports/research.json --url https://<アプリ> (REPORT_TOKEN を環境変数で渡す)
  *
@@ -35,10 +38,12 @@ import type { PowerScenario } from "../src/core/research/nullcheck";
 import { runResearch } from "../src/core/research/report";
 import { DEFAULT_RISK_LIMITS, DISABLED_RISK_LIMITS, RiskManager } from "../src/core/risk";
 import { computeTargets } from "../src/core/signals";
+import { MOMENTUM_FAMILY, ORB_FAMILY } from "../src/core/strategy/family";
 import { DEFAULT_PARAMS, IntradayMomentum } from "../src/core/strategy/intraday-momentum";
 import { makeBars } from "../src/core/synthetic";
 import { dayKeyToIso, isoToDayKey } from "../src/core/time";
 import { backtestRange, runValidation } from "../src/core/validation";
+import { loadEnvFiles } from "./env";
 import { prepareHoldout } from "./holdout";
 import { readBarsFile, readJson, writeBarsFile, writeJson } from "./io";
 import { resolveSymbol } from "./symbol";
@@ -47,6 +52,10 @@ const pct = (value: number) => `${(value * 100).toFixed(2)}%`;
 const num = (value: number, digits = 2) => (Number.isFinite(value) ? value.toFixed(digits) : "—");
 
 function alpacaFromEnv(): AlpacaClient {
+  const paths = loadEnvFiles();
+  if (paths.length > 0) {
+    console.error(`鍵を探した .env: ${paths.join(", ")}`);
+  }
   // 鍵は環境変数から読む。通信の途中で鍵が付けられる環境では、設定しなくてよい。
   return new AlpacaClient({
     keyId: process.env.ALPACA_API_KEY_ID,
@@ -62,6 +71,26 @@ function paramsFrom(values: Record<string, unknown>) {
     allowShort: !(values["no-short"] || values["long-only"]),
     useVwap: !values["no-vwap"],
   };
+}
+
+function researchStrategy(values: Record<string, unknown>) {
+  switch (values.strategy ?? "momentum") {
+    case "momentum":
+      return { strategy: MOMENTUM_FAMILY.name, params: paramsFrom(values) };
+    case "orb":
+      if (values["no-vwap"]) {
+        throw new Error("--no-vwap は --strategy momentum で使えます");
+      }
+      return {
+        strategy: ORB_FAMILY.name,
+        params: {
+          ...ORB_FAMILY.defaultParams,
+          allowShort: !(values["no-short"] || values["long-only"]),
+        },
+      };
+    default:
+      throw new Error("--strategy は momentum または orb を指定してください");
+  }
 }
 
 function metricsTable(rows: Array<[string, Metrics]>): string {
@@ -113,6 +142,7 @@ async function fetchCommand(values: Record<string, unknown>): Promise<void> {
 }
 
 async function validateCommand(values: Record<string, unknown>): Promise<void> {
+  const { strategy, params } = researchStrategy(values);
   const { bars, start, warning, finalCheck } = prepareHoldout(
     readBarsFile(String(values.bars)),
     "oos-start",
@@ -121,8 +151,9 @@ async function validateCommand(values: Record<string, unknown>): Promise<void> {
   if (warning) {
     console.error(warning);
   }
-  const report = await runValidation(bars, paramsFrom(values), PAPER_COST, start, {
+  const report = await runValidation(bars, params, PAPER_COST, start, {
     initialEquity: Number(values["initial-equity"] ?? 100_000),
+    strategy,
   });
   console.log(
     metricsTable([
@@ -149,6 +180,7 @@ async function validateCommand(values: Record<string, unknown>): Promise<void> {
 }
 
 async function researchCommand(values: Record<string, unknown>, symbol: string): Promise<void> {
+  const selected = researchStrategy(values);
   const { bars, start, warning } = prepareHoldout(
     readBarsFile(String(values.bars)),
     "oos-start",
@@ -159,8 +191,8 @@ async function researchCommand(values: Record<string, unknown>, symbol: string):
   }
   const started = Date.now();
   const report = await runResearch(bars, {
+    ...selected,
     symbol,
-    params: paramsFrom(values),
     cost: PAPER_COST,
     oosStart: start,
     seed: Number(values.seed ?? 1),
@@ -180,6 +212,10 @@ async function researchCommand(values: Record<string, unknown>, symbol: string):
     console.log(
       `  ${c.passed ? "○" : "×"} ${c.label}: ${num(c.value, 3)}(基準 ${sign} ${c.threshold})`,
     );
+  }
+  for (const comparison of report.comparisons ?? []) {
+    const correlation = comparison.correlation === null ? "計算できない" : num(comparison.correlation, 3);
+    console.log(`  ${comparison.label} ${correlation}(${comparison.days} 日)`);
   }
   console.log(`\n計算時間 ${((Date.now() - started) / 1000).toFixed(1)} 秒`);
   const out = String(values.out ?? "reports/research.json");
@@ -329,6 +365,9 @@ async function main(): Promise<void> {
   if (command === "validate") {
     options["final-check"] = { type: "boolean" };
   }
+  if (command === "validate" || command === "research" || command === "nullcheck") {
+    options.strategy = { type: "string" };
+  }
   const parsed = parseArgs({ args: rest, strict: true, options });
   const values = parsed.values as Record<string, string | boolean | undefined>;
   switch (command) {
@@ -376,11 +415,18 @@ async function main(): Promise<void> {
       return;
     }
     case "nullcheck": {
+      const { strategy, params } = researchStrategy(values);
       const result = await runNullcheck(
         Number(values.seeds ?? 20),
         Number(values.days ?? 500),
         Number(values["oos-days"] ?? 300),
+        params,
+        PAPER_COST,
+        strategy,
       );
+      if (strategy === ORB_FAMILY.name) {
+        console.log(`戦略: ${strategy}`);
+      }
       console.log(
         `種 ${result.nSeeds} 本: コスト込みのシャープ 平均 ${num(result.sharpe.mean)}、標準偏差 ${num(result.sharpe.std)}、最小 ${num(result.sharpe.min)}、最大 ${num(result.sharpe.max)}`,
       );

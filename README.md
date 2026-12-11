@@ -82,7 +82,7 @@ pnpm dev
 
 `validate`、`research`、`paper` は既定で、ニューヨークの日付で 2025-12-01 以降の足を外します。gate-v2 と robustness-v1 に合格した候補は、`pnpm cli validate --bars data/SPY_1min.csv.gz --final-check` で最後の確認を1回だけ行い、結果を台帳に記録します。候補を検証したときと同じ足のファイルを `--bars` に指定し、`--long-only` や `--no-vwap` など、戦略や初期資金のオプションも同じ指定にします。検証の開始日は `--final-check` で決まります。
 
-鍵は環境変数 `ALPACA_API_KEY_ID` と `ALPACA_API_SECRET_KEY` に設定します。リポジトリやコマンドの引数には書きません。
+鍵は環境変数 `ALPACA_API_KEY_ID` と `ALPACA_API_SECRET_KEY` に設定するか、同じ名前でリポジトリ直下の `.env` に書きます。`fetch` と `check` は、実行したフォルダーからリポジトリの最上位まで親へたどり、途中で見つかった `.env` をすべて読みます。すでに設定されている環境変数が最優先で、同じ名前が複数の `.env` にあれば近い方が優先されます。作業ツリーの `.env` に鍵がなければ、元のチェックアウトの `.env` から補います。作業ツリーが元のチェックアウトの外にあっても、`.git` ファイルから元のチェックアウトをたどって、その `.env` を読みます。リポジトリの最上位が見つからない場合は、最も近い `.env` だけを読みます。`.env` は Git に含めず、鍵はコマンドの引数にも書きません。
 
 ```bash
 pnpm cli check       # Alpaca につながるか確かめる
@@ -104,7 +104,9 @@ pnpm cli paper    --bars data/SPY_1min.csv.gz --start 2021-01-04 --journal repor
 `research` と `paper` は、`--symbol` を省略すると足のファイル名の先頭(例: `QQQ_1min.csv.gz` の `QQQ`)から銘柄を決めます。
 ファイル名から決められないときは `--symbol` で指定します。両方の銘柄が食い違うときは、警告を出して `--symbol` の指定を使います。
 
-`--long-only`(または `--no-short`)で買いだけ、`--no-vwap` で VWAP の条件なしになります。
+`validate` と `research` に `--strategy orb` を付けると、寄り付きのレンジブレイクを台帳 H-003 の基準設定で検証できます。省略時は日中モメンタム(`--strategy momentum`)です。寄り付きのレンジブレイクの最後の確認には `validate --strategy orb --final-check` を使います。
+
+どちらの戦略も `--long-only`(または `--no-short`)で買いだけになります。日中モメンタムでは `--no-vwap` で VWAP の条件を外せます。
 
 ### 合否の基準(gate-v2)
 

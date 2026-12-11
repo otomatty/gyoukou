@@ -6,6 +6,8 @@ import { Link } from "@void/react";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import type { Metrics } from "../src/core/metrics";
+import type { GridRow } from "../src/core/research/report";
+import { openingRangeVariantId } from "../src/core/strategy/opening-range-breakout";
 import { LineChart } from "../src/ui/LineChart";
 import { jstFull, num, pct, signedPct, signedUsd } from "../src/ui/format";
 import type { Props } from "./validation.server";
@@ -250,6 +252,33 @@ function GateChecks({ gate }: { gate: NonNullable<Props["research"]>["report"]["
   );
 }
 
+function StrategyGrid({ rows, baseId }: { rows: Array<GridRow>; baseId?: string }) {
+  return (
+    <div className="overflow-x-auto">
+      <Table className={TABLE}>
+        <Table.Header>
+          <Table.Row>
+            <Table.Head>設定</Table.Head>
+            <Table.Head className={NUMBER_CELL}>戦略を決める期間のシャープ</Table.Head>
+            <Table.Head className={NUMBER_CELL}>検証期間のシャープ</Table.Head>
+            <Table.Head className={NUMBER_CELL}>取引数(検証期間)</Table.Head>
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {rows.map((row) => (
+            <Table.Row key={row.id} className={row.id === baseId ? "font-bold" : undefined}>
+              <Table.Cell>{row.id}</Table.Cell>
+              <Table.Cell className={NUMBER_CELL}>{signedNum(row.isSharpe)}</Table.Cell>
+              <Table.Cell className={NUMBER_CELL}>{signedNum(row.oosSharpe)}</Table.Cell>
+              <Table.Cell className={NUMBER_CELL}>{row.oosTrades.toLocaleString("ja-JP")}</Table.Cell>
+            </Table.Row>
+          ))}
+        </Table.Body>
+      </Table>
+    </div>
+  );
+}
+
 function Research({ data, power }: { data: NonNullable<Props["research"]>; power: Props["power"] }) {
   const { report } = data;
   const verdict = VERDICTS[report.scorecard.verdict];
@@ -257,10 +286,12 @@ function Research({ data, power }: { data: NonNullable<Props["research"]>; power
   const oos = report.base.outOfSample;
   const { years, concentration } = report.breakdown;
   const { robustness, costs } = report;
-  const axes = report.config.axes;
+  const { axes, params, strategy } = report.config;
+  const momentum = !strategy || strategy === "intraday-momentum";
   const cell = (lookback: number, band: number, minutes: number, vwap: boolean) =>
     report.robustness.grid.find(
       (row) =>
+        "lookbackDays" in row.params &&
         row.params.lookbackDays === lookback &&
         row.params.bandMult === band &&
         row.params.decisionEveryMin === minutes &&
@@ -411,68 +442,85 @@ function Research({ data, power }: { data: NonNullable<Props["research"]>; power
           title="設定を少し変えても成り立つか"
           summary={`${robustness.grid.length} 通りのうち ${pct(robustness.fractionPositive, 0)} がプラス、中央値 ${num(robustness.medianOosSharpe)}`}
         >
-          <h3 className="text-sm font-medium">設定を少し変えても成り立つか(検証期間のシャープ)</h3>
-          <div className="overflow-x-auto">
-            <Table className={TABLE}>
-              <Table.Header>
-                <Table.Row>
-                  <Table.Head>過去の日数 / 幅の倍率</Table.Head>
-                  {axes.decisionEveryMin.flatMap((minutes) =>
-                    axes.useVwap.map((vwap) => (
-                      <Table.Head className={NUMBER_CELL} key={`${minutes}-${vwap}`}>
-                        {minutes}分・VWAP{vwap ? "あり" : "なし"}
-                      </Table.Head>
-                    )),
-                  )}
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {axes.lookbackDays.flatMap((lookback) =>
-                  axes.bandMult.map((band) => (
-                    <Table.Row key={`${lookback}-${band}`}>
-                      <Table.Cell>
-                        {lookback}日 / {band}
-                      </Table.Cell>
+          {momentum && "lookbackDays" in axes && "lookbackDays" in params ? (
+            <>
+              <h3 className="text-sm font-medium">設定を少し変えても成り立つか(検証期間のシャープ)</h3>
+              <div className="overflow-x-auto">
+                <Table className={TABLE}>
+                  <Table.Header>
+                    <Table.Row>
+                      <Table.Head>過去の日数 / 幅の倍率</Table.Head>
                       {axes.decisionEveryMin.flatMap((minutes) =>
-                        axes.useVwap.map((vwap) => {
-                          const row = cell(lookback, band, minutes, vwap);
-                          const value = row?.oosSharpe ?? Number.NaN;
-                          const isBase =
-                            lookback === report.config.params.lookbackDays &&
-                            band === report.config.params.bandMult &&
-                            minutes === report.config.params.decisionEveryMin &&
-                            vwap === report.config.params.useVwap;
-                          return (
-                            <Table.Cell
-                              key={`${minutes}-${vwap}`}
-                              className={`${NUMBER_CELL} ${isBase ? "font-bold ring-2 ring-kumo-strong ring-inset" : ""}`}
-                              style={
-                                Number.isFinite(value) && value !== 0
-                                  ? {
-                                      backgroundColor: `color-mix(in oklab, var(--color-kumo-${value > 0 ? "success" : "danger"}) ${Math.round((Math.abs(value) / maxAbs) * 45)}%, transparent)`,
-                                    }
-                                  : undefined
-                              }
-                            >
-                              {signedNum(value)}
-                            </Table.Cell>
-                          );
-                        }),
+                        axes.useVwap.map((vwap) => (
+                          <Table.Head className={NUMBER_CELL} key={`${minutes}-${vwap}`}>
+                            {minutes}分・VWAP{vwap ? "あり" : "なし"}
+                          </Table.Head>
+                        )),
                       )}
                     </Table.Row>
-                  )),
-                )}
-              </Table.Body>
-            </Table>
-          </div>
+                  </Table.Header>
+                  <Table.Body>
+                    {axes.lookbackDays.flatMap((lookback) =>
+                      axes.bandMult.map((band) => (
+                        <Table.Row key={`${lookback}-${band}`}>
+                          <Table.Cell>
+                            {lookback}日 / {band}
+                          </Table.Cell>
+                          {axes.decisionEveryMin.flatMap((minutes) =>
+                            axes.useVwap.map((vwap) => {
+                              const row = cell(lookback, band, minutes, vwap);
+                              const value = row?.oosSharpe ?? Number.NaN;
+                              const isBase =
+                                lookback === params.lookbackDays &&
+                                band === params.bandMult &&
+                                minutes === params.decisionEveryMin &&
+                                vwap === params.useVwap;
+                              return (
+                                <Table.Cell
+                                  key={`${minutes}-${vwap}`}
+                                  className={`${NUMBER_CELL} ${isBase ? "font-bold ring-2 ring-kumo-strong ring-inset" : ""}`}
+                                  style={
+                                    Number.isFinite(value) && value !== 0
+                                      ? {
+                                          backgroundColor: `color-mix(in oklab, var(--color-kumo-${value > 0 ? "success" : "danger"}) ${Math.round((Math.abs(value) / maxAbs) * 45)}%, transparent)`,
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  {signedNum(value)}
+                                </Table.Cell>
+                              );
+                            }),
+                          )}
+                        </Table.Row>
+                      )),
+                    )}
+                  </Table.Body>
+                </Table>
+              </div>
+            </>
+          ) : (
+            <StrategyGrid
+              rows={robustness.grid}
+              baseId={"rangeMinutes" in params ? openingRangeVariantId(params) : undefined}
+            />
+          )}
           <p className={NOTE}>
-            枠で囲んだのが論文の設定です。{report.robustness.grid.length} 通りのうち{" "}
+            {momentum ? "枠で囲んだのが論文の設定です。" : "太字は基準の設定です。"}
+            {report.robustness.grid.length} 通りのうち{" "}
             {pct(report.robustness.fractionPositive, 0)} がプラス、中央値は{" "}
             {num(report.robustness.medianOosSharpe)}。
             過去の窓で一番良い設定を選び直し続けた場合(ウォークフォワード)のシャープは{" "}
             {num(report.robustness.walkForward.sharpe)}、t値は{" "}
             {num(report.robustness.walkForward.tStat)}。
           </p>
+          {report.comparisons?.map((comparison) => (
+            <p className={NOTE} key={comparison.id}>
+              {comparison.label}{" "}
+              {comparison.correlation === null ? "計算できない" : num(comparison.correlation, 3)}(
+              {comparison.days} 日)
+            </p>
+          ))}
         </Detail>
         <Detail
           title="年ごと(検証期間)"
