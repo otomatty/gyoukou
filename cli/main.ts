@@ -4,6 +4,7 @@
  *   pnpm cli check                         Alpaca への接続を確かめる
  *   pnpm cli fetch --symbol SPY --start 2016-01-01 --end 2026-11-30 --out data/SPY_1min.csv.gz
  *   pnpm cli validate --bars data/SPY_1min.csv.gz --oos-start 2021-01-01
+ *   pnpm cli validate --bars data/SPY_1min.csv.gz --final-check
  *   pnpm cli research --bars data/SPY_1min.csv.gz --oos-start 2021-01-01 --out reports/research.json
  *   pnpm cli paper --bars data/SPY_1min.csv.gz --start 2021-01-04 --journal reports/paper.jsonl
  *   pnpm cli nullcheck --seeds 20 --days 500 --oos-days 300
@@ -17,6 +18,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
+import type { ParseArgsConfig } from "node:util";
 import { AlpacaClient } from "../src/core/alpaca/client";
 import { fetchBarsRange, fillMissingMinutes } from "../src/core/alpaca/data";
 import { toSessionSeries, validateBars } from "../src/core/bars";
@@ -24,6 +26,7 @@ import { SimBroker } from "../src/core/broker/sim";
 import { PAPER_COST } from "../src/core/cost";
 import type { CostModel } from "../src/core/cost";
 import { TradingEngine } from "../src/core/engine";
+import { judgeFinalCheck } from "../src/core/holdout";
 import type { Journal } from "../src/core/journal";
 import type { Metrics } from "../src/core/metrics";
 import { replay } from "../src/core/replay";
@@ -36,6 +39,7 @@ import { DEFAULT_PARAMS, IntradayMomentum } from "../src/core/strategy/intraday-
 import { makeBars } from "../src/core/synthetic";
 import { dayKeyToIso, isoToDayKey } from "../src/core/time";
 import { backtestRange, runValidation } from "../src/core/validation";
+import { prepareHoldout } from "./holdout";
 import { readBarsFile, readJson, writeBarsFile, writeJson } from "./io";
 import { resolveSymbol } from "./symbol";
 
@@ -109,16 +113,17 @@ async function fetchCommand(values: Record<string, unknown>): Promise<void> {
 }
 
 async function validateCommand(values: Record<string, unknown>): Promise<void> {
-  const bars = readBarsFile(String(values.bars));
-  const report = await runValidation(
-    bars,
-    paramsFrom(values),
-    PAPER_COST,
-    isoToDayKey(String(values["oos-start"])),
-    {
-      initialEquity: Number(values["initial-equity"] ?? 100_000),
-    },
+  const { bars, start, warning, finalCheck } = prepareHoldout(
+    readBarsFile(String(values.bars)),
+    "oos-start",
+    values,
   );
+  if (warning) {
+    console.error(warning);
+  }
+  const report = await runValidation(bars, paramsFrom(values), PAPER_COST, start, {
+    initialEquity: Number(values["initial-equity"] ?? 100_000),
+  });
   console.log(
     metricsTable([
       ["戦略を決める期間", report.metrics.inSample],
@@ -127,21 +132,37 @@ async function validateCommand(values: Record<string, unknown>): Promise<void> {
     ]),
   );
   console.log(
-    `${report.gateVersion}: ${report.gate.passed ? "合格" : `不合格(${report.gate.failed.join(", ")})`}`,
+    `${report.gateVersion}${finalCheck ? "(参考。最後の確認の判定には使いません)" : ""}: ${report.gate.passed ? "合格" : `不合格(${report.gate.failed.join(", ")})`}`,
   );
+  if (finalCheck) {
+    const decision = judgeFinalCheck(report.metrics.outOfSample);
+    console.log(
+      `${decision.version}(最後の確認): ${decision.passed ? "合格" : "不合格"}(取っておく期間のシャープ ${num(decision.sharpe)})`,
+    );
+    console.log(
+      `取っておく期間の足は ${dayKeyToIso(finalCheck.firstDay)}〜${dayKeyToIso(finalCheck.lastDay)} です。結果と実施日、期間を docs/research-ledger.md に記録してください。`,
+    );
+  }
   if (values.out) {
     writeJson(String(values.out), report);
   }
 }
 
 async function researchCommand(values: Record<string, unknown>, symbol: string): Promise<void> {
-  const bars = readBarsFile(String(values.bars));
+  const { bars, start, warning } = prepareHoldout(
+    readBarsFile(String(values.bars)),
+    "oos-start",
+    values,
+  );
+  if (warning) {
+    console.error(warning);
+  }
   const started = Date.now();
   const report = await runResearch(bars, {
     symbol,
     params: paramsFrom(values),
     cost: PAPER_COST,
-    oosStart: isoToDayKey(String(values["oos-start"])),
+    oosStart: start,
     seed: Number(values.seed ?? 1),
   });
   console.log(
@@ -187,9 +208,11 @@ class FileJournal implements Journal {
 }
 
 async function paperCommand(values: Record<string, unknown>, symbol: string): Promise<void> {
-  const bars = readBarsFile(String(values.bars));
+  const { bars, start, warning } = prepareHoldout(readBarsFile(String(values.bars)), "start", values);
+  if (warning) {
+    console.error(warning);
+  }
   const session = toSessionSeries(bars);
-  const start = isoToDayKey(String(values.start));
   const end = values.end ? isoToDayKey(String(values.end)) : undefined;
   const params = paramsFrom(values);
   const cost: CostModel = PAPER_COST;
@@ -296,17 +319,17 @@ async function main(): Promise<void> {
     "kind",
     "scenario",
   ];
-  const parsed = parseArgs({
-    args: rest,
-    strict: true,
-    options: {
-      ...Object.fromEntries(strings.map((name) => [name, { type: "string" as const }])),
-      "no-short": { type: "boolean" },
-      "long-only": { type: "boolean" },
-      "no-vwap": { type: "boolean" },
-      "no-risk-limits": { type: "boolean" },
-    },
-  });
+  const options: NonNullable<ParseArgsConfig["options"]> = {
+    ...Object.fromEntries(strings.map((name) => [name, { type: "string" as const }])),
+    "no-short": { type: "boolean" },
+    "long-only": { type: "boolean" },
+    "no-vwap": { type: "boolean" },
+    "no-risk-limits": { type: "boolean" },
+  };
+  if (command === "validate") {
+    options["final-check"] = { type: "boolean" };
+  }
+  const parsed = parseArgs({ args: rest, strict: true, options });
   const values = parsed.values as Record<string, string | boolean | undefined>;
   switch (command) {
     case "check":
