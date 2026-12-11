@@ -42,6 +42,7 @@ import { DEFAULT_PARAMS, IntradayMomentum } from "../src/core/strategy/intraday-
 import { makeBars } from "../src/core/synthetic";
 import { dayKeyToIso, isoToDayKey } from "../src/core/time";
 import { backtestRange, runValidation } from "../src/core/validation";
+import { loadEnvFiles } from "./env";
 import { prepareHoldout } from "./holdout";
 import { readBarsFile, readJson, writeBarsFile, writeJson } from "./io";
 import { resolveSymbol } from "./symbol";
@@ -50,6 +51,10 @@ const pct = (value: number) => `${(value * 100).toFixed(2)}%`;
 const num = (value: number, digits = 2) => (Number.isFinite(value) ? value.toFixed(digits) : "—");
 
 function alpacaFromEnv(): AlpacaClient {
+  const paths = loadEnvFiles();
+  if (paths.length > 0) {
+    console.error(`鍵を探した .env: ${paths.join(", ")}`);
+  }
   // 鍵は環境変数から読む。通信の途中で鍵が付けられる環境では、設定しなくてよい。
   return new AlpacaClient({
     keyId: process.env.ALPACA_API_KEY_ID,
